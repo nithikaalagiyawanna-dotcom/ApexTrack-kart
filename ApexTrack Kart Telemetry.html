@@ -1,0 +1,1699 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ApexTrack Kart Telemetry</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js for Speed vs Distance analysis -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono for crisp telemetry numbers -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            racing: {
+              bg: '#0b0e14',
+              card: '#131822',
+              border: '#222b3a',
+              emerald: '#10b981',
+              cyan: '#06b6d4',
+              amber: '#f59e0b',
+              crimson: '#ef4444',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+    html, body {
+      background-color: #0b0e14;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, sans-serif;
+      overscroll-behavior-y: none;
+    }
+    .telemetry-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .glass-card {
+      background: linear-gradient(145deg, rgba(19, 24, 34, 0.96), rgba(13, 17, 24, 0.98));
+      border: 1px solid #222b3a;
+      box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.6);
+    }
+    canvas.track-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+    /* Custom scrollbar for desktop/lists */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b0e14;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #222b3a;
+      border-radius: 9999px;
+    }
+    /* Safe area padding for mobile bottom nav */
+    .pb-safe {
+      padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      70% { transform: scale(1.15); opacity: 0; }
+      100% { transform: scale(0.95); opacity: 0; }
+    }
+    .pulse-dot::after {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      background: inherit;
+      animation: pulse-ring 1.6s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-racing-bg text-slate-100 select-none">
+
+  <!-- TOP STATUS BAR -->
+  <header class="sticky top-0 z-40 bg-[#0b0e14]/95 backdrop-blur-md border-b border-racing-border px-3 py-2.5">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+      <!-- Brand -->
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20 shrink-0">
+          <i data-lucide="flag" class="w-4 h-4 text-slate-950 stroke-[2.5]"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm font-extrabold tracking-tight leading-none text-white truncate">ApexTrack</h1>
+          <p class="text-[10px] font-medium text-slate-400 uppercase tracking-widest leading-tight mt-0.5 truncate" id="header-track-name">No Track Loaded</p>
+        </div>
+      </div>
+
+      <!-- Right Controls: GPS Accuracy & Sim Mode Toggle -->
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="gps-badge" class="flex items-center gap-1.5 px-2 py-1 rounded-full bg-slate-900 border border-slate-700 text-[11px] font-mono">
+          <span id="gps-dot" class="relative w-2 h-2 rounded-full bg-slate-500"></span>
+          <span id="gps-text" class="text-slate-300">GPS Off</span>
+        </div>
+
+        <button id="sim-toggle-btn" onclick="toggleSimMode()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider border transition-all active:scale-95 bg-slate-900 border-slate-700 text-slate-300">
+          <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+          <span>Sim Off</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- TOAST / NOTIFICATION BANNER (Replaces alert()) -->
+  <div id="toast-container" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- MAIN CONTENT AREA -->
+  <main class="flex-1 w-full max-w-3xl mx-auto px-3 pt-3 pb-24">
+
+    <!-- ==================== TAB 1: MAP TRACK ==================== -->
+    <section id="tab-map" class="tab-panel flex flex-col gap-3">
+      <!-- Status & Instructions -->
+      <div class="glass-card rounded-2xl p-3 flex items-start justify-between gap-3">
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">Step 1: Mapping</span>
+            <span id="map-status-pill" class="text-[11px] font-mono text-slate-400">Ready</span>
+          </div>
+          <p class="text-xs text-slate-300 mt-1.5 leading-relaxed">
+            Drive one reference lap along the middle or inside of the track. Mapping auto-completes when you circle back to Start/Finish (after 60m) or tap <strong class="text-white">Complete Map</strong>.
+          </p>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Length</div>
+          <div id="map-distance-val" class="telemetry-num text-xl font-bold text-cyan-400">0<span class="text-xs text-slate-400 ml-0.5">m</span></div>
+        </div>
+      </div>
+
+      <!-- Interactive Track Mapping Canvas -->
+      <div class="glass-card rounded-2xl p-2 relative overflow-hidden">
+        <div class="relative w-full h-[44vh] min-h-[280px] max-h-[420px] rounded-xl overflow-hidden bg-[#0a0d12] border border-slate-800/80">
+          <canvas id="map-canvas" class="track-canvas"></canvas>
+
+          <!-- Canvas Overlay Badges -->
+          <div class="absolute top-2.5 left-2.5 flex flex-col gap-1.5 pointer-events-none">
+            <div class="px-2.5 py-1 rounded-lg bg-slate-950/80 backdrop-blur border border-slate-800 text-[11px] font-mono flex items-center gap-2">
+              <span class="text-slate-400">PTS:</span>
+              <span id="map-points-count" class="text-white font-bold">0</span>
+              <span class="text-slate-600">|</span>
+              <span class="text-slate-400">SPD:</span>
+              <span id="map-speed-val" class="text-cyan-400 font-bold">0.0 km/h</span>
+            </div>
+          </div>
+
+          <div class="absolute bottom-2.5 right-2.5 px-2 py-1 rounded-md bg-slate-950/75 border border-slate-800 text-[10px] font-mono text-slate-400 pointer-events-none">
+            N ▲ Auto-Fit
+          </div>
+        </div>
+      </div>
+
+      <!-- Mapping Controls (Glove-friendly large buttons) -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="btn-start-map" onclick="startMapping()" class="col-span-2 py-4 px-5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-extrabold text-base tracking-wide shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 transition-transform active:scale-[0.98]">
+          <i data-lucide="play" class="w-5 h-5 fill-slate-950"></i>
+          START TRACK MAP
+        </button>
+
+        <button id="btn-complete-map" onclick="completeMapping(false)" disabled class="hidden col-span-1 py-4 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition-transform active:scale-[0.98]">
+          <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+          COMPLETE MAP
+        </button>
+
+        <button id="btn-cancel-map" onclick="cancelMapping()" disabled class="hidden col-span-1 py-4 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-rose-400 border border-slate-700 font-bold text-sm tracking-wide flex items-center justify-center gap-2 transition-transform active:scale-[0.98]">
+          <i data-lucide="x-circle" class="w-5 h-5"></i>
+          CANCEL
+        </button>
+      </div>
+
+      <!-- Save Mapped Track Card (Shown after map completion) -->
+      <div id="save-track-card" class="hidden glass-card rounded-2xl p-4 border-emerald-500/40 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2 text-emerald-400 font-bold text-sm">
+            <i data-lucide="check-check" class="w-4 h-4"></i>
+            Track Loop Captured!
+          </div>
+          <span id="captured-track-stats" class="text-[11px] font-mono text-slate-400">0m • 0 pts</span>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="track-name-input" type="text" placeholder="Track name (e.g., Bandaragama Karting)" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500" />
+          <button onclick="saveCurrentMappedTrack()" class="py-3 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-1.5 transition-transform active:scale-95">
+            <i data-lucide="save" class="w-4 h-4"></i>
+            Save & Race
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: RACE LIVE ==================== -->
+    <section id="tab-race" class="tab-panel hidden flex flex-col gap-2.5">
+      <!-- Top Hero Telemetry Readout: Speed & Lap Time -->
+      <div class="grid grid-cols-12 gap-2.5">
+        <!-- Speedometer -->
+        <div class="col-span-5 glass-card rounded-2xl p-3 flex flex-col justify-between items-center text-center relative overflow-hidden">
+          <span class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Speed</span>
+          <div id="race-speed" class="telemetry-num text-5xl sm:text-6xl font-extrabold text-white tracking-tight leading-none my-1">0</div>
+          <div class="flex items-center gap-1.5">
+            <span class="text-[11px] font-bold text-cyan-400 uppercase tracking-wider">km/h</span>
+            <span class="text-slate-600">•</span>
+            <span id="race-gforce" class="telemetry-num text-[11px] font-bold text-amber-400">0.00 G</span>
+          </div>
+        </div>
+
+        <!-- Lap Timer & Delta -->
+        <div class="col-span-7 glass-card rounded-2xl p-3 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Lap <span id="race-lap-num" class="text-emerald-400 text-xs font-mono">0</span></span>
+            <span id="race-delta" class="telemetry-num px-2 py-0.5 rounded-md text-xs font-bold bg-slate-800 text-slate-300">--.--</span>
+          </div>
+          <div id="race-lap-time" class="telemetry-num text-3xl sm:text-4xl font-extrabold text-emerald-400 tracking-tight leading-none my-1">00:00.000</div>
+          <div class="grid grid-cols-2 gap-2 text-[11px] border-t border-slate-800/80 pt-1.5">
+            <div class="flex justify-between">
+              <span class="text-slate-400">LAST</span>
+              <span id="race-last-lap" class="telemetry-num font-bold text-slate-200">--:--.---</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">BEST</span>
+              <span id="race-best-lap" class="telemetry-num font-bold text-amber-400">--:--.---</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Secondary KPIs -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="glass-card rounded-xl px-2.5 py-2 text-center">
+          <div class="text-[9px] uppercase tracking-widest text-slate-400">Top Speed</div>
+          <div id="race-top-speed" class="telemetry-num text-base font-bold text-rose-400 mt-0.5">0.0</div>
+        </div>
+        <div class="glass-card rounded-xl px-2.5 py-2 text-center">
+          <div class="text-[9px] uppercase tracking-widest text-slate-400">Min Corner</div>
+          <div id="race-min-corner" class="telemetry-num text-base font-bold text-cyan-400 mt-0.5">--</div>
+        </div>
+        <div class="glass-card rounded-xl px-2.5 py-2 text-center">
+          <div class="text-[9px] uppercase tracking-widest text-slate-400">Lap Dist</div>
+          <div id="race-lap-dist" class="telemetry-num text-base font-bold text-slate-200 mt-0.5">0m</div>
+        </div>
+      </div>
+
+      <!-- Live Racing Heatmap Canvas -->
+      <div class="glass-card rounded-2xl p-2 relative">
+        <div class="relative w-full h-[38vh] min-h-[240px] max-h-[380px] rounded-xl overflow-hidden bg-[#0a0d12] border border-slate-800/80">
+          <canvas id="race-canvas" class="track-canvas"></canvas>
+
+          <!-- Speed Heatmap Legend -->
+          <div class="absolute bottom-2 left-2 right-2 flex items-center justify-between pointer-events-none">
+            <div class="flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-950/80 backdrop-blur border border-slate-800 text-[9px] font-mono">
+              <span class="text-slate-400">Slow</span>
+              <span class="w-16 h-1.5 rounded-full bg-gradient-to-r from-blue-500 via-emerald-400 via-amber-400 to-rose-500"></span>
+              <span class="text-slate-400">Fast</span>
+            </div>
+            <div id="race-status-badge" class="px-2 py-1 rounded-md bg-slate-950/80 border border-slate-800 text-[10px] font-mono text-slate-400">
+              IDLE
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Start / Stop Session Controls -->
+      <div class="grid grid-cols-1 gap-2">
+        <button id="btn-start-race" onclick="startRacingSession()" class="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-base tracking-wide shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition-transform active:scale-[0.98]">
+          <i data-lucide="gauge" class="w-5 h-5"></i>
+          START RACE / SESSION
+        </button>
+        <button id="btn-stop-race" onclick="stopRacingSession()" class="hidden w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-rose-600 to-red-500 hover:from-rose-500 hover:to-red-400 text-white font-extrabold text-base tracking-wide shadow-lg shadow-rose-500/20 flex items-center justify-center gap-2 transition-transform active:scale-[0.98]">
+          <i data-lucide="square" class="w-5 h-5 fill-white"></i>
+          STOP & SAVE SESSION
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: HISTORY / ANALYSIS ==================== -->
+    <section id="tab-history" class="tab-panel hidden flex flex-col gap-3">
+      <!-- Session Selector & Export Controls -->
+      <div class="glass-card rounded-2xl p-3 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-extrabold text-white flex items-center gap-2">
+            <i data-lucide="activity" class="w-4 h-4 text-emerald-400"></i>
+            Session Analysis
+          </h2>
+          <div class="flex items-center gap-1.5">
+            <button onclick="exportSelectedSessionCSV()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-cyan-300 flex items-center gap-1 transition-transform active:scale-95">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> CSV
+            </button>
+            <button onclick="deleteSelectedSession()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 border border-slate-700 hover:border-rose-700 text-[11px] font-bold text-rose-400 flex items-center gap-1 transition-transform active:scale-95">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+        <select id="history-session-select" onchange="loadSelectedSessionAnalysis()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+          <option value="">No recorded sessions yet</option>
+        </select>
+      </div>
+
+      <!-- Analysis Empty State -->
+      <div id="history-empty" class="glass-card rounded-2xl p-8 text-center">
+        <i data-lucide="bar-chart-3" class="w-10 h-10 text-slate-600 mx-auto mb-2"></i>
+        <p class="text-sm font-bold text-slate-300">No Sessions Recorded</p>
+        <p class="text-xs text-slate-500 mt-1">Run a session in Live Race mode (or enable Sim Mode to test) to inspect lap splits, corner speeds, and heatmaps.</p>
+      </div>
+
+      <!-- Analysis Content -->
+      <div id="history-content" class="hidden flex flex-col gap-3">
+        <!-- Heatmap Replay Canvas -->
+        <div class="glass-card rounded-2xl p-2">
+          <div class="flex items-center justify-between px-1.5 pb-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Speed Heatmap</span>
+            <span id="history-lap-filter-label" class="text-[11px] font-mono text-emerald-400">All Laps</span>
+          </div>
+          <div class="relative w-full h-[32vh] min-h-[220px] max-h-[340px] rounded-xl overflow-hidden bg-[#0a0d12] border border-slate-800">
+            <canvas id="history-canvas" class="track-canvas"></canvas>
+          </div>
+        </div>
+
+        <!-- Speed vs Distance Chart (Chart.js) -->
+        <div class="glass-card rounded-2xl p-3">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Speed vs Distance (km/h)</span>
+            <div class="flex items-center gap-3 text-[10px] font-mono">
+              <span class="flex items-center gap-1 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Best Lap</span>
+              <span class="flex items-center gap-1 text-cyan-400"><span class="w-2 h-2 rounded-full bg-cyan-400"></span>Selected</span>
+            </div>
+          </div>
+          <div class="relative w-full h-48">
+            <canvas id="speed-chart"></canvas>
+          </div>
+        </div>
+
+        <!-- Lap Breakdown Table -->
+        <div class="glass-card rounded-2xl p-3 overflow-hidden">
+          <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Lap-by-Lap Breakdown</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-slate-800 text-slate-400 font-mono text-[10px] uppercase">
+                  <th class="py-2 pr-2">Lap</th>
+                  <th class="py-2 px-2">Time</th>
+                  <th class="py-2 px-2">Delta</th>
+                  <th class="py-2 px-2">Top</th>
+                  <th class="py-2 px-2">Avg</th>
+                  <th class="py-2 pl-2 text-right">Min Crn</th>
+                </tr>
+              </thead>
+              <tbody id="history-laps-tbody" class="font-mono divide-y divide-slate-800/60"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Corner Analysis Table -->
+        <div class="glass-card rounded-2xl p-3 overflow-hidden">
+          <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Automatic Corner Analysis</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-slate-800 text-slate-400 font-mono text-[10px] uppercase">
+                  <th class="py-2 pr-2">Corner</th>
+                  <th class="py-2 px-2">Entry</th>
+                  <th class="py-2 px-2">Apex Min</th>
+                  <th class="py-2 px-2">Exit</th>
+                  <th class="py-2 pl-2 text-right">Dist</th>
+                </tr>
+              </thead>
+              <tbody id="history-corners-tbody" class="font-mono divide-y divide-slate-800/60"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: TRACKS & SETTINGS ==================== -->
+    <section id="tab-tracks" class="tab-panel hidden flex flex-col gap-3">
+      <!-- Saved Tracks List -->
+      <div class="glass-card rounded-2xl p-3 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold text-white flex items-center gap-2">
+            <i data-lucide="map" class="w-4 h-4 text-cyan-400"></i>
+            Saved Tracks
+          </h2>
+          <button onclick="switchTab('map')" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold">
+            + Map New
+          </button>
+        </div>
+        <div id="saved-tracks-list" class="flex flex-col gap-2"></div>
+      </div>
+
+      <!-- Device Sensors & Wake Lock -->
+      <div class="glass-card rounded-2xl p-3 flex flex-col gap-2.5">
+        <h2 class="text-sm font-extrabold text-white flex items-center gap-2">
+          <i data-lucide="smartphone" class="w-4 h-4 text-amber-400"></i>
+          Device & Sensors
+        </h2>
+        <div class="flex items-center justify-between py-1.5 border-b border-slate-800/80">
+          <div>
+            <div class="text-xs font-bold text-slate-200">Keep Screen Awake</div>
+            <div class="text-[11px] text-slate-400">Prevents phone lock while racing</div>
+          </div>
+          <button id="wakelock-btn" onclick="toggleWakeLock()" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300">
+            Enable
+          </button>
+        </div>
+        <div class="flex items-center justify-between py-1.5">
+          <div>
+            <div class="text-xs font-bold text-slate-200">Motion / G-Force Sensor</div>
+            <div class="text-[11px] text-slate-400">iOS requires explicit tap permission</div>
+          </div>
+          <button onclick="requestMotionPermission()" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300">
+            Enable G-Force
+          </button>
+        </div>
+      </div>
+
+      <!-- Data Backup & Reset -->
+      <div class="glass-card rounded-2xl p-3 flex flex-col gap-2.5">
+        <h2 class="text-sm font-extrabold text-white flex items-center gap-2">
+          <i data-lucide="database" class="w-4 h-4 text-emerald-400"></i>
+          Data Storage (localStorage)
+        </h2>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="exportAllJSON()" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white flex items-center justify-center gap-1.5">
+            <i data-lucide="file-json" class="w-4 h-4 text-cyan-400"></i>
+            Export JSON
+          </button>
+          <button onclick="confirmClearAllData()" class="py-2.5 px-3 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/60 text-xs font-bold text-rose-400 flex items-center justify-center gap-1.5">
+            <i data-lucide="trash" class="w-4 h-4"></i>
+            Clear All Data
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- BOTTOM NAVIGATION BAR -->
+  <nav class="fixed bottom-0 left-0 right-0 z-40 bg-[#0b0e14]/95 backdrop-blur-md border-t border-racing-border pb-safe">
+    <div class="max-w-3xl mx-auto grid grid-cols-4 h-16">
+      <button onclick="switchTab('map')" data-tab="map" class="nav-btn flex flex-col items-center justify-center gap-1 text-cyan-400 transition-colors">
+        <i data-lucide="map-pin" class="w-5 h-5"></i>
+        <span class="text-[10px] font-bold tracking-wide">Map Track</span>
+      </button>
+      <button onclick="switchTab('race')" data-tab="race" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+        <i data-lucide="gauge" class="w-5 h-5"></i>
+        <span class="text-[10px] font-bold tracking-wide">Race Live</span>
+      </button>
+      <button onclick="switchTab('history')" data-tab="history" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+        <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+        <span class="text-[10px] font-bold tracking-wide">History</span>
+      </button>
+      <button onclick="switchTab('tracks')" data-tab="tracks" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+        <i data-lucide="settings" class="w-5 h-5"></i>
+        <span class="text-[10px] font-bold tracking-wide">Tracks</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- CUSTOM CONFIRM MODAL (No window.confirm()) -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card rounded-2xl p-5 w-full max-w-sm border border-slate-700">
+      <h3 id="confirm-title" class="text-base font-extrabold text-white">Confirm Action</h3>
+      <p id="confirm-message" class="text-xs text-slate-300 mt-2 leading-relaxed">Are you sure?</p>
+      <div class="grid grid-cols-2 gap-2 mt-4">
+        <button onclick="closeConfirmModal(false)" class="py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold text-xs">Cancel</button>
+        <button onclick="closeConfirmModal(true)" class="py-2.5 rounded-xl bg-rose-600 text-white font-bold text-xs">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. STATE & STORAGE MANAGEMENT
+    // =========================================================================
+    const STORAGE_KEYS = {
+      TRACKS: 'apextrack_tracks_v1',
+      SESSIONS: 'apextrack_sessions_v1',
+      ACTIVE_TRACK_ID: 'apextrack_active_track_v1'
+    };
+
+    const state = {
+      activeTab: 'map',
+      simMode: false,
+      tracks: [],
+      sessions: [],
+      activeTrackId: null,
+
+      // Sensors
+      gpsWatchId: null,
+      simIntervalId: null,
+      wakeLock: null,
+      lastGForce: 0,
+      hasDeviceMotion: false,
+
+      // Mapping Mode
+      isMapping: false,
+      mapPoints: [],        // { lat, lng, x, y, speed, heading, accuracy, timestamp }
+      mapOrigin: null,      // { lat, lng }
+      mapTotalDist: 0,
+      pendingTrack: null,
+
+      // Racing Mode
+      isRacing: false,
+      raceTimerId: null,
+      sessionStartTime: 0,
+      lapStartTime: 0,
+      currentLap: 1,
+      lapDist: 0,
+      lastRacePoint: null,
+      lastCrossTime: 0,
+      currentLapSamples: [],
+      allSessionSamples: [],
+      completedLaps: [],    // { lapNum, timeMs, topSpeed, avgSpeed, minCornerSpeed, samples }
+      bestLapTimeMs: null,
+      bestLapSamples: [],
+      sessionTopSpeed: 0,
+      sessionMinCornerSpeed: null,
+
+      // Analysis
+      selectedSessionId: null,
+      selectedLapFilter: null,
+      speedChart: null,
+
+      // Sim internal cursor
+      simProgress: 0,
+      simLapCount: 0,
+      simTrackShape: []
+    };
+
+    let confirmCallback = null;
+
+    // Load persisted data from localStorage
+    function loadFromStorage() {
+      try {
+        state.tracks = JSON.parse(localStorage.getItem(STORAGE_KEYS.TRACKS) || '[]');
+        state.sessions = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSIONS) || '[]');
+        state.activeTrackId = localStorage.getItem(STORAGE_KEYS.ACTIVE_TRACK_ID) || null;
+        if (state.activeTrackId && !state.tracks.find(t => t.id === state.activeTrackId)) {
+          state.activeTrackId = state.tracks[0]?.id || null;
+        }
+      } catch (e) {
+        console.error('Storage load error:', e);
+        state.tracks = [];
+        state.sessions = [];
+      }
+      updateHeaderTrackName();
+    }
+
+    function saveToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.TRACKS, JSON.stringify(state.tracks));
+        localStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(state.sessions));
+        if (state.activeTrackId) {
+          localStorage.setItem(STORAGE_KEYS.ACTIVE_TRACK_ID, state.activeTrackId);
+        } else {
+          localStorage.removeItem(STORAGE_KEYS.ACTIVE_TRACK_ID);
+        }
+      } catch (e) {
+        showToast('Storage quota warning: consider exporting and clearing old sessions.', 'amber');
+      }
+    }
+
+    function getActiveTrack() {
+      return state.tracks.find(t => t.id === state.activeTrackId) || null;
+    }
+
+    function updateHeaderTrackName() {
+      const t = getActiveTrack();
+      document.getElementById('header-track-name').textContent = t ? `${t.name} (${Math.round(t.length)}m)` : 'No Track Loaded';
+    }
+
+    // =========================================================================
+    // 2. GEO / MATH UTILITIES (Equirectangular Projection in Meters)
+    // =========================================================================
+    const EARTH_RADIUS = 6371000;
+
+    function latLngToXY(lat, lng, origin) {
+      const dLat = (lat - origin.lat) * Math.PI / 180;
+      const dLng = (lng - origin.lng) * Math.PI / 180;
+      const avgLat = origin.lat * Math.PI / 180;
+      return {
+        x: dLng * EARTH_RADIUS * Math.cos(avgLat),
+        y: dLat * EARTH_RADIUS // North is +Y
+      };
+    }
+
+    function distXY(a, b) {
+      return Math.hypot(b.x - a.x, b.y - a.y);
+    }
+
+    function formatTime(ms) {
+      if (ms == null || isNaN(ms) || ms < 0) return '--:--.---';
+      const totalSec = ms / 1000;
+      const mins = Math.floor(totalSec / 60);
+      const secs = Math.floor(totalSec % 60);
+      const millis = Math.floor(ms % 1000);
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
+    }
+
+    // Line-segment intersection check for accurate Start/Finish line crossing
+    function segmentsIntersect(p1, p2, p3, p4) {
+      function ccw(A, B, C) {
+        return (C.y - A.y) * (B.x - A.x) > (B.y - A.y) * (C.x - A.x);
+      }
+      return ccw(p1, p3, p4) !== ccw(p2, p3, p4) && ccw(p1, p2, p3) !== ccw(p1, p2, p4);
+    }
+
+    // Speed to color gradient (blue -> emerald -> amber -> crimson)
+    function speedToColor(speed, minSpd = 15, maxSpd = 65) {
+      const t = Math.max(0, Math.min(1, (speed - minSpd) / Math.max(1, maxSpd - minSpd)));
+      let r, g, b;
+      if (t < 0.35) {
+        const k = t / 0.35;
+        r = Math.round(59 + (16 - 59) * k);
+        g = Math.round(130 + (185 - 130) * k);
+        b = Math.round(246 + (129 - 246) * k);
+      } else if (t < 0.7) {
+        const k = (t - 0.35) / 0.35;
+        r = Math.round(16 + (245 - 16) * k);
+        g = Math.round(185 + (158 - 185) * k);
+        b = Math.round(129 + (11 - 129) * k);
+      } else {
+        const k = (t - 0.7) / 0.3;
+        r = Math.round(245 + (239 - 245) * k);
+        g = Math.round(158 + (68 - 158) * k);
+        b = Math.round(11 + (68 - 11) * k);
+      }
+      return `rgb(${r},${g},${b})`;
+    }
+
+    // =========================================================================
+    // 3. UI HELPERS (Tabs, Toasts, Custom Confirm Modal)
+    // =========================================================================
+    function switchTab(tabId) {
+      state.activeTab = tabId;
+      document.querySelectorAll('.tab-panel').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isActive = btn.dataset.tab === tabId;
+        btn.classList.toggle('text-cyan-400', isActive && tabId === 'map');
+        btn.classList.toggle('text-emerald-400', isActive && tabId === 'race');
+        btn.classList.toggle('text-amber-400', isActive && (tabId === 'history' || tabId === 'tracks'));
+        btn.classList.toggle('text-slate-400', !isActive);
+      });
+
+      // Redraw canvases for newly visible containers
+      setTimeout(() => {
+        if (tabId === 'map') renderMapCanvas();
+        if (tabId === 'race') renderRaceCanvas();
+        if (tabId === 'history') {
+          populateHistorySelect();
+          loadSelectedSessionAnalysis();
+        }
+        if (tabId === 'tracks') renderSavedTracksList();
+      }, 30);
+    }
+
+    function showToast(message, tone = 'cyan') {
+      const colors = {
+        emerald: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200',
+        cyan: 'bg-cyan-950/95 border-cyan-500/60 text-cyan-200',
+        amber: 'bg-amber-950/95 border-amber-500/60 text-amber-200',
+        rose: 'bg-rose-950/95 border-rose-500/60 text-rose-200',
+      };
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = `px-3.5 py-2.5 rounded-xl border text-xs font-semibold shadow-xl backdrop-blur pointer-events-auto transition-all duration-300 ${colors[tone] || colors.cyan}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      confirmCallback = onConfirm;
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal(confirmed) {
+      document.getElementById('confirm-modal').classList.add('hidden');
+      if (confirmed && typeof confirmCallback === 'function') {
+        confirmCallback();
+      }
+      confirmCallback = null;
+    }
+
+    function updateGpsBadge(status, label) {
+      const dot = document.getElementById('gps-dot');
+      const text = document.getElementById('gps-text');
+      dot.className = 'relative w-2 h-2 rounded-full';
+      if (status === 'good') dot.classList.add('bg-emerald-400', 'pulse-dot');
+      else if (status === 'fair') dot.classList.add('bg-amber-400', 'pulse-dot');
+      else if (status === 'sim') dot.classList.add('bg-cyan-400', 'pulse-dot');
+      else dot.classList.add('bg-slate-500');
+      text.textContent = label;
+    }
+
+    // =========================================================================
+    // 4. SIMULATION MODE (Realistic Go-Kart Circuit Generator)
+    // =========================================================================
+    function buildSimTrackShape() {
+      // Closed karting circuit (~420m long) centered near Biyagama, Sri Lanka
+      const baseLat = 6.9420;
+      const baseLng = 79.9850;
+      const pts = [];
+      const N = 160;
+      for (let i = 0; i < N; i++) {
+        const t = (i / N) * Math.PI * 2;
+        // Kidney / chicane kart circuit parametric shape in meters
+        const x = 68 * Math.cos(t) + 18 * Math.cos(2 * t) + 10 * Math.sin(3 * t);
+        const y = 44 * Math.sin(t) - 14 * Math.sin(2 * t) + 6 * Math.cos(3 * t);
+        const lat = baseLat + (y / EARTH_RADIUS) * (180 / Math.PI);
+        const lng = baseLng + (x / (EARTH_RADIUS * Math.cos(baseLat * Math.PI / 180))) * (180 / Math.PI);
+        pts.push({ x, y, lat, lng });
+      }
+      state.simTrackShape = pts;
+    }
+
+    function getSimSample() {
+      const shape = state.simTrackShape;
+      const idx = Math.floor(state.simProgress) % shape.length;
+      const nextIdx = (idx + 1) % shape.length;
+      const prevIdx = (idx - 2 + shape.length) % shape.length;
+
+      const p = shape[idx];
+      const pNext = shape[nextIdx];
+      const pPrev = shape[prevIdx];
+
+      // Estimate curvature for realistic braking & corner speeds
+      const a1 = Math.atan2(p.y - pPrev.y, p.x - pPrev.x);
+      const a2 = Math.atan2(pNext.y - p.y, pNext.x - p.x);
+      let dAngle = Math.abs(a2 - a1);
+      if (dAngle > Math.PI) dAngle = Math.PI * 2 - dAngle;
+
+      // Lap variation so delta/best lap updates nicely
+      const lapBoost = (state.simLapCount % 3 === 1) ? 3.5 : (state.simLapCount % 3 === 2 ? -1.5 : 0);
+      const baseSpeedKmh = state.isMapping ? 32 : Math.max(21, Math.min(68, 66 - dAngle * 140 + lapBoost));
+      const jitter = (Math.random() - 0.5) * 1.4;
+      const speedKmh = Math.max(18, baseSpeedKmh + jitter);
+
+      // Step along track proportional to speed
+      state.simProgress += state.isMapping ? 1.15 : (speedKmh / 28);
+      if (state.simProgress >= shape.length) {
+        state.simProgress -= shape.length;
+        state.simLapCount++;
+      }
+
+      const heading = ((Math.atan2(pNext.x - p.x, pNext.y - p.y) * 180 / Math.PI) + 360) % 360;
+      const gForce = Math.min(1.85, (dAngle * speedKmh * speedKmh) / 110 + Math.random() * 0.08);
+      state.lastGForce = gForce;
+
+      return {
+        coords: {
+          latitude: p.lat,
+          longitude: p.lng,
+          speed: speedKmh / 3.6, // m/s
+          heading,
+          accuracy: 2.5
+        },
+        timestamp: Date.now()
+      };
+    }
+
+    function toggleSimMode() {
+      state.simMode = !state.simMode;
+      const btn = document.getElementById('sim-toggle-btn');
+      if (state.simMode) {
+        btn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider border transition-all active:scale-95 bg-cyan-500/20 border-cyan-400 text-cyan-300 shadow-lg shadow-cyan-500/20';
+        btn.innerHTML = `<i data-lucide="cpu" class="w-3.5 h-3.5"></i><span>Sim On</span>`;
+        updateGpsBadge('sim', 'SIM ±2.5m');
+        showToast('Simulation Mode ON — press Start to demo without GPS!', 'cyan');
+      } else {
+        btn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider border transition-all active:scale-95 bg-slate-900 border-slate-700 text-slate-300';
+        btn.innerHTML = `<i data-lucide="cpu" class="w-3.5 h-3.5"></i><span>Sim Off</span>`;
+        updateGpsBadge('off', 'GPS Off');
+        stopSensorStream();
+      }
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // 5. SENSOR STREAM (Real GPS + DeviceMotion + Wake Lock)
+    // =========================================================================
+    function startSensorStream(onPosition) {
+      stopSensorStream();
+      if (state.simMode) {
+        if (!state.simTrackShape.length) buildSimTrackShape();
+        updateGpsBadge('sim', 'SIM ±2.5m');
+        state.simIntervalId = setInterval(() => onPosition(getSimSample()), 150);
+        return;
+      }
+
+      if (!navigator.geolocation) {
+        showToast('Geolocation not supported. Enable Sim Mode to test.', 'rose');
+        return;
+      }
+
+      updateGpsBadge('fair', 'Acquiring...');
+      state.gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const acc = Math.round(pos.coords.accuracy || 99);
+          updateGpsBadge(acc <= 8 ? 'good' : 'fair', `±${acc}m`);
+          onPosition(pos);
+        },
+        (err) => {
+          updateGpsBadge('off', 'GPS Error');
+          showToast(`GPS unavailable (${err.message}). Toggle Sim Mode to test!`, 'amber');
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      );
+    }
+
+    function stopSensorStream() {
+      if (state.gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(state.gpsWatchId);
+        state.gpsWatchId = null;
+      }
+      if (state.simIntervalId !== null) {
+        clearInterval(state.simIntervalId);
+        state.simIntervalId = null;
+      }
+    }
+
+    function requestMotionPermission() {
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        DeviceMotionEvent.requestPermission()
+          .then(res => {
+            if (res === 'granted') {
+              attachDeviceMotion();
+              showToast('Motion sensor enabled!', 'emerald');
+            } else {
+              showToast('Motion permission denied. Using GPS G-force estimate.', 'amber');
+            }
+          })
+          .catch(() => showToast('Could not enable motion sensor.', 'rose'));
+      } else {
+        attachDeviceMotion();
+        showToast('Motion sensor listener active!', 'emerald');
+      }
+    }
+
+    function attachDeviceMotion() {
+      if (state.hasDeviceMotion) return;
+      window.addEventListener('devicemotion', (e) => {
+        const acc = e.accelerationIncludingGravity || e.acceleration;
+        if (!acc) return;
+        const mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0) / 9.81;
+        // Subtract ~1G gravity baseline for dynamic G estimate
+        state.lastGForce = Math.max(0, Math.abs(mag - 1.0));
+      });
+      state.hasDeviceMotion = true;
+    }
+
+    async function toggleWakeLock() {
+      const btn = document.getElementById('wakelock-btn');
+      if (!('wakeLock' in navigator)) {
+        showToast('Screen Wake Lock not supported on this browser.', 'amber');
+        return;
+      }
+      try {
+        if (state.wakeLock) {
+          await state.wakeLock.release();
+          state.wakeLock = null;
+          btn.textContent = 'Enable';
+          btn.className = 'px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300';
+          showToast('Screen Wake Lock disabled.', 'cyan');
+        } else {
+          state.wakeLock = await navigator.wakeLock.request('screen');
+          btn.textContent = 'Active';
+          btn.className = 'px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500 text-xs font-bold text-emerald-300';
+          showToast('Screen will stay awake while racing!', 'emerald');
+        }
+      } catch (e) {
+        showToast('Wake Lock request denied.', 'amber');
+      }
+    }
+
+    // =========================================================================
+    // 6. TRACK MAPPING WORKFLOW
+    // =========================================================================
+    function startMapping() {
+      state.isMapping = true;
+      state.mapPoints = [];
+      state.mapOrigin = null;
+      state.mapTotalDist = 0;
+      state.pendingTrack = null;
+      state.simProgress = 0;
+
+      document.getElementById('save-track-card').classList.add('hidden');
+      document.getElementById('btn-start-map').classList.add('hidden');
+      document.getElementById('btn-complete-map').classList.remove('hidden');
+      document.getElementById('btn-complete-map').disabled = false;
+      document.getElementById('btn-cancel-map').classList.remove('hidden');
+      document.getElementById('btn-cancel-map').disabled = false;
+      document.getElementById('map-status-pill').textContent = 'Recording...';
+      document.getElementById('map-status-pill').className = 'text-[11px] font-mono text-cyan-400 font-bold';
+
+      startSensorStream(handleMappingSample);
+      showToast('Mapping started! Drive your reference lap.', 'cyan');
+    }
+
+    function handleMappingSample(pos) {
+      if (!state.isMapping) return;
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const speedKmh = Math.max(0, (pos.coords.speed || 0) * 3.6);
+      const heading = pos.coords.heading || 0;
+      const accuracy = pos.coords.accuracy || 10;
+      const timestamp = pos.timestamp || Date.now();
+
+      if (!state.mapOrigin) {
+        state.mapOrigin = { lat, lng };
+      }
+
+      const xy = latLngToXY(lat, lng, state.mapOrigin);
+      const prev = state.mapPoints[state.mapPoints.length - 1];
+
+      // Filter GPS jitter (< 1.2m move)
+      if (prev && distXY(prev, xy) < 1.2) return;
+
+      if (prev) {
+        state.mapTotalDist += distXY(prev, xy);
+      }
+
+      state.mapPoints.push({ lat, lng, x: xy.x, y: xy.y, speed: speedKmh, heading, accuracy, timestamp });
+
+      document.getElementById('map-points-count').textContent = state.mapPoints.length;
+      document.getElementById('map-distance-val').innerHTML = `${Math.round(state.mapTotalDist)}<span class="text-xs text-slate-400 ml-0.5">m</span>`;
+      document.getElementById('map-speed-val').textContent = `${speedKmh.toFixed(1)} km/h`;
+
+      renderMapCanvas();
+
+      // Auto-detect loop closure after traveling at least 60m
+      if (state.mapTotalDist >= 60 && state.mapPoints.length >= 20) {
+        const startPt = state.mapPoints[0];
+        if (distXY(xy, startPt) < 9.0) {
+          completeMapping(true);
+        }
+      }
+    }
+
+    function completeMapping(autoClosed = false) {
+      if (!state.isMapping) return;
+      state.isMapping = false;
+      stopSensorStream();
+
+      document.getElementById('btn-complete-map').classList.add('hidden');
+      document.getElementById('btn-cancel-map').classList.add('hidden');
+      document.getElementById('btn-start-map').classList.remove('hidden');
+
+      if (state.mapPoints.length < 10) {
+        document.getElementById('map-status-pill').textContent = 'Too short';
+        showToast('Not enough GPS points captured. Try driving further.', 'amber');
+        return;
+      }
+
+      // Compute start/finish perpendicular gate line at point 0
+      const p0 = state.mapPoints[0];
+      const p1 = state.mapPoints[1];
+      const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x) + Math.PI / 2;
+      const gateHalf = 10; // 20m wide finish line
+      const finishLine = {
+        a: { x: p0.x + Math.cos(angle) * gateHalf, y: p0.y + Math.sin(angle) * gateHalf },
+        b: { x: p0.x - Math.cos(angle) * gateHalf, y: p0.y - Math.sin(angle) * gateHalf }
+      };
+
+      state.pendingTrack = {
+        id: 'trk_' + Date.now(),
+        name: state.simMode ? `Demo Circuit ${state.tracks.length + 1}` : `Track ${state.tracks.length + 1}`,
+        origin: state.mapOrigin,
+        length: state.mapTotalDist,
+        points: state.mapPoints,
+        finishLine,
+        createdAt: new Date().toISOString()
+      };
+
+      document.getElementById('map-status-pill').textContent = autoClosed ? 'Auto-Closed Loop' : 'Map Complete';
+      document.getElementById('map-status-pill').className = 'text-[11px] font-mono text-emerald-400 font-bold';
+      document.getElementById('captured-track-stats').textContent = `${Math.round(state.mapTotalDist)}m • ${state.mapPoints.length} pts`;
+      document.getElementById('track-name-input').value = state.pendingTrack.name;
+      document.getElementById('save-track-card').classList.remove('hidden');
+
+      renderMapCanvas(true);
+      showToast(autoClosed ? 'Start/Finish detected! Loop closed automatically.' : 'Track map complete! Save it to start racing.', 'emerald');
+    }
+
+    function cancelMapping() {
+      state.isMapping = false;
+      stopSensorStream();
+      state.mapPoints = [];
+      state.mapTotalDist = 0;
+      document.getElementById('btn-complete-map').classList.add('hidden');
+      document.getElementById('btn-cancel-map').classList.add('hidden');
+      document.getElementById('btn-start-map').classList.remove('hidden');
+      document.getElementById('map-status-pill').textContent = 'Cancelled';
+      document.getElementById('map-status-pill').className = 'text-[11px] font-mono text-slate-400';
+      document.getElementById('map-points-count').textContent = '0';
+      document.getElementById('map-distance-val').innerHTML = `0<span class="text-xs text-slate-400 ml-0.5">m</span>`;
+      renderMapCanvas();
+    }
+
+    function saveCurrentMappedTrack() {
+      if (!state.pendingTrack) return;
+      const nameInput = document.getElementById('track-name-input').value.trim();
+      state.pendingTrack.name = nameInput || state.pendingTrack.name;
+      state.tracks.unshift(state.pendingTrack);
+      state.activeTrackId = state.pendingTrack.id;
+      state.pendingTrack = null;
+      saveToStorage();
+      updateHeaderTrackName();
+      document.getElementById('save-track-card').classList.add('hidden');
+      showToast(`Saved "${getActiveTrack().name}"! Ready to race.`, 'emerald');
+      switchTab('race');
+    }
+
+    // =========================================================================
+    // 7. RACING / LIVE TELEMETRY WORKFLOW
+    // =========================================================================
+    function startRacingSession() {
+      const track = getActiveTrack();
+      if (!track) {
+        showToast('Please map or load a track first!', 'amber');
+        switchTab('map');
+        return;
+      }
+
+      state.isRacing = true;
+      state.sessionStartTime = Date.now();
+      state.lapStartTime = state.sessionStartTime;
+      state.currentLap = 1;
+      state.lapDist = 0;
+      state.lastRacePoint = null;
+      state.lastCrossTime = state.sessionStartTime;
+      state.currentLapSamples = [];
+      state.allSessionSamples = [];
+      state.completedLaps = [];
+      state.bestLapTimeMs = null;
+      state.bestLapSamples = [];
+      state.sessionTopSpeed = 0;
+      state.sessionMinCornerSpeed = null;
+      state.simProgress = 0;
+      state.simLapCount = 0;
+
+      document.getElementById('btn-start-race').classList.add('hidden');
+      document.getElementById('btn-stop-race').classList.remove('hidden');
+      document.getElementById('race-status-badge').textContent = 'LIVE REC';
+      document.getElementById('race-status-badge').className = 'px-2 py-1 rounded-md bg-emerald-500/20 border border-emerald-500/50 text-[10px] font-mono text-emerald-300 font-bold';
+      document.getElementById('race-lap-num').textContent = '1';
+      document.getElementById('race-last-lap').textContent = '--:--.---';
+      document.getElementById('race-best-lap').textContent = '--:--.---';
+      document.getElementById('race-delta').textContent = '--.--';
+
+      // Smooth 60ms live timer update
+      state.raceTimerId = setInterval(() => {
+        if (!state.isRacing) return;
+        document.getElementById('race-lap-time').textContent = formatTime(Date.now() - state.lapStartTime);
+      }, 55);
+
+      startSensorStream(handleRacingSample);
+      showToast('Live Telemetry started! Cross Start/Finish to record laps.', 'emerald');
+    }
+
+    function handleRacingSample(pos) {
+      if (!state.isRacing) return;
+      const track = getActiveTrack();
+      if (!track) return;
+
+      const now = pos.timestamp || Date.now();
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const speedKmh = Math.max(0, (pos.coords.speed || 0) * 3.6);
+      const xy = latLngToXY(lat, lng, track.origin);
+
+      // Update distance along lap
+      if (state.lastRacePoint) {
+        const step = distXY(state.lastRacePoint, xy);
+        state.lapDist += step;
+
+        // Check Start/Finish crossing (with 5-second debounce and min 40m traveled)
+        const canCross = (now - state.lastCrossTime > 5000) && (state.lapDist > 40);
+        if (canCross && track.finishLine) {
+          const crossed = segmentsIntersect(state.lastRacePoint, xy, track.finishLine.a, track.finishLine.b);
+          const nearStart = distXY(xy, track.points[0]) < 10 && distXY(state.lastRacePoint, track.points[0]) >= 10;
+          if (crossed || nearStart) {
+            onLapCompleted(now);
+          }
+        }
+      }
+
+      const sample = {
+        timestamp: now,
+        lap: state.currentLap,
+        lat, lng,
+        x: xy.x,
+        y: xy.y,
+        speed: Number(speedKmh.toFixed(1)),
+        gForce: Number(state.lastGForce.toFixed(2)),
+        dist: Number(state.lapDist.toFixed(1))
+      };
+
+      state.currentLapSamples.push(sample);
+      state.allSessionSamples.push(sample);
+      state.lastRacePoint = xy;
+
+      // Update KPIs
+      if (speedKmh > state.sessionTopSpeed) state.sessionTopSpeed = speedKmh;
+      if (speedKmh > 10 && (state.sessionMinCornerSpeed === null || speedKmh < state.sessionMinCornerSpeed)) {
+        state.sessionMinCornerSpeed = speedKmh;
+      }
+
+      document.getElementById('race-speed').textContent = Math.round(speedKmh);
+      document.getElementById('race-gforce').textContent = `${state.lastGForce.toFixed(2)} G`;
+      document.getElementById('race-top-speed').textContent = state.sessionTopSpeed.toFixed(1);
+      document.getElementById('race-min-corner').textContent = state.sessionMinCornerSpeed ? state.sessionMinCornerSpeed.toFixed(1) : '--';
+      document.getElementById('race-lap-dist').textContent = `${Math.round(state.lapDist)}m`;
+
+      // Live delta estimate vs best lap
+      if (state.bestLapTimeMs && state.bestLapSamples.length > 5) {
+        const refSample = state.bestLapSamples.find(s => s.dist >= state.lapDist);
+        if (refSample) {
+          const refElapsed = refSample.timestamp - state.bestLapSamples[0].timestamp;
+          const curElapsed = now - state.lapStartTime;
+          const deltaSec = (curElapsed - refElapsed) / 1000;
+          const deltaEl = document.getElementById('race-delta');
+          deltaEl.textContent = `${deltaSec >= 0 ? '+' : ''}${deltaSec.toFixed(2)}s`;
+          deltaEl.className = `telemetry-num px-2 py-0.5 rounded-md text-xs font-bold ${deltaSec <= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`;
+        }
+      }
+
+      renderRaceCanvas();
+    }
+
+    function onLapCompleted(now) {
+      const lapTimeMs = now - state.lapStartTime;
+      const samples = [...state.currentLapSamples];
+      const speeds = samples.map(s => s.speed);
+      const topSpeed = speeds.length ? Math.max(...speeds) : 0;
+      const avgSpeed = speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : 0;
+      const minCornerSpeed = speeds.length ? Math.min(...speeds.filter(s => s > 5)) : 0;
+
+      state.completedLaps.push({
+        lapNum: state.currentLap,
+        timeMs: lapTimeMs,
+        topSpeed,
+        avgSpeed,
+        minCornerSpeed: isFinite(minCornerSpeed) ? minCornerSpeed : 0,
+        samples
+      });
+
+      document.getElementById('race-last-lap').textContent = formatTime(lapTimeMs);
+
+      if (state.bestLapTimeMs === null || lapTimeMs < state.bestLapTimeMs) {
+        state.bestLapTimeMs = lapTimeMs;
+        state.bestLapSamples = samples;
+        document.getElementById('race-best-lap').textContent = formatTime(lapTimeMs);
+        showToast(`NEW BEST LAP! ${formatTime(lapTimeMs)}`, 'emerald');
+      } else {
+        showToast(`Lap ${state.currentLap}: ${formatTime(lapTimeMs)}`, 'cyan');
+      }
+
+      // Reset for next lap
+      state.currentLap++;
+      state.lapStartTime = now;
+      state.lastCrossTime = now;
+      state.lapDist = 0;
+      state.currentLapSamples = [];
+      document.getElementById('race-lap-num').textContent = state.currentLap;
+    }
+
+    function stopRacingSession() {
+      if (!state.isRacing) return;
+      state.isRacing = false;
+      stopSensorStream();
+      clearInterval(state.raceTimerId);
+
+      document.getElementById('btn-stop-race').classList.add('hidden');
+      document.getElementById('btn-start-race').classList.remove('hidden');
+      document.getElementById('race-status-badge').textContent = 'IDLE';
+      document.getElementById('race-status-badge').className = 'px-2 py-1 rounded-md bg-slate-950/80 border border-slate-800 text-[10px] font-mono text-slate-400';
+
+      if (state.allSessionSamples.length < 5) {
+        showToast('Session too short to save.', 'amber');
+        return;
+      }
+
+      const track = getActiveTrack();
+      // If user stopped before crossing finish line, store partial lap too
+      if (state.completedLaps.length === 0 && state.currentLapSamples.length > 5) {
+        const speeds = state.currentLapSamples.map(s => s.speed);
+        state.completedLaps.push({
+          lapNum: 1,
+          timeMs: Date.now() - state.lapStartTime,
+          topSpeed: Math.max(...speeds),
+          avgSpeed: speeds.reduce((a, b) => a + b, 0) / speeds.length,
+          minCornerSpeed: Math.min(...speeds),
+          samples: [...state.currentLapSamples]
+        });
+        state.bestLapTimeMs = state.completedLaps[0].timeMs;
+      }
+
+      const session = {
+        id: 'ses_' + Date.now(),
+        trackId: track.id,
+        trackName: track.name,
+        date: new Date().toISOString(),
+        isSim: state.simMode,
+        bestLapMs: state.bestLapTimeMs,
+        topSpeed: state.sessionTopSpeed,
+        laps: state.completedLaps,
+        samples: state.allSessionSamples
+      };
+
+      state.sessions.unshift(session);
+      state.selectedSessionId = session.id;
+      saveToStorage();
+      showToast(`Session saved (${session.laps.length} lap${session.laps.length > 1 ? 's' : ''})! Opening analysis...`, 'emerald');
+      switchTab('history');
+    }
+
+    // =========================================================================
+    // 8. CANVAS RENDERING (Dark Motorsport Asphalt + Speed Heatmap)
+    // =========================================================================
+    function fitTransform(points, width, height, padding = 28) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of points) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const spanX = Math.max(10, maxX - minX);
+      const spanY = Math.max(10, maxY - minY);
+      const scale = Math.min((width - padding * 2) / spanX, (height - padding * 2) / spanY);
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      return (p) => ({
+        x: width / 2 + (p.x - cx) * scale,
+        y: height / 2 - (p.y - cy) * scale // North-up
+      });
+    }
+
+    function prepareCanvas(canvasId) {
+      const canvas = document.getElementById(canvasId);
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w: rect.width, h: rect.height };
+    }
+
+    function drawBackgroundGrid(ctx, w, h) {
+      ctx.fillStyle = '#0a0d12';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(34, 43, 58, 0.35)';
+      ctx.lineWidth = 1;
+      const step = 32;
+      ctx.beginPath();
+      for (let x = 0; x < w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+      for (let y = 0; y < h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+      ctx.stroke();
+    }
+
+    function drawStartFinishLine(ctx, track, toScreen) {
+      if (!track || !track.finishLine) return;
+      const a = toScreen(track.finishLine.a);
+      const b = toScreen(track.finishLine.b);
+      ctx.save();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function renderMapCanvas(closed = false) {
+      const { ctx, w, h } = prepareCanvas('map-canvas');
+      drawBackgroundGrid(ctx, w, h);
+
+      const pts = state.pendingTrack ? state.pendingTrack.points : state.mapPoints;
+      if (!pts.length) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '600 13px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Tap "Start Track Map" to trace your circuit', w / 2, h / 2);
+        return;
+      }
+
+      const toScreen = fitTransform(pts, w, h, 30);
+
+      // Asphalt outline
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const s = toScreen(p);
+        if (i === 0) ctx.moveTo(s.x, s.y);
+        else ctx.lineTo(s.x, s.y);
+      });
+      if (closed || state.pendingTrack) ctx.closePath();
+      ctx.stroke();
+
+      // Cyan reference centerline
+      ctx.strokeStyle = '#06b6d4';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Start marker
+      const s0 = toScreen(pts[0]);
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath(); ctx.arc(s0.x, s0.y, 6, 0, Math.PI * 2); ctx.fill();
+
+      // Current kart marker
+      const sLast = toScreen(pts[pts.length - 1]);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(sLast.x, sLast.y, 5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    function renderRaceCanvas() {
+      const { ctx, w, h } = prepareCanvas('race-canvas');
+      drawBackgroundGrid(ctx, w, h);
+
+      const track = getActiveTrack();
+      if (!track || !track.points.length) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '600 13px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('No track loaded — map a track first', w / 2, h / 2);
+        return;
+      }
+
+      const toScreen = fitTransform(track.points, w, h, 26);
+
+      // Base track asphalt
+      ctx.strokeStyle = '#1c2432';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      track.points.forEach((p, i) => {
+        const s = toScreen(p);
+        if (i === 0) ctx.moveTo(s.x, s.y);
+        else ctx.lineTo(s.x, s.y);
+      });
+      ctx.closePath();
+      ctx.stroke();
+
+      drawStartFinishLine(ctx, track, toScreen);
+
+      // Speed-coded live racing line
+      const samples = state.currentLapSamples.length ? state.currentLapSamples : state.allSessionSamples;
+      if (samples.length > 1) {
+        ctx.lineWidth = 4;
+        for (let i = 1; i < samples.length; i++) {
+          const p1 = toScreen(samples[i - 1]);
+          const p2 = toScreen(samples[i]);
+          ctx.strokeStyle = speedToColor(samples[i].speed, 18, Math.max(45, state.sessionTopSpeed));
+          ctx.beginPath();
+          ctx.moveTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.stroke();
+        }
+        // Live kart dot
+        const cur = toScreen(samples[samples.length - 1]);
+        ctx.fillStyle = '#10b981';
+        ctx.beginPath(); ctx.arc(cur.x, cur.y, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+
+    // =========================================================================
+    // 9. HISTORY, ANALYSIS, AUTOMATIC CORNER DETECTION & CHART.JS
+    // =========================================================================
+    function populateHistorySelect() {
+      const sel = document.getElementById('history-session-select');
+      if (!state.sessions.length) {
+        sel.innerHTML = `<option value="">No recorded sessions yet</option>`;
+        document.getElementById('history-empty').classList.remove('hidden');
+        document.getElementById('history-content').classList.add('hidden');
+        return;
+      }
+      sel.innerHTML = state.sessions.map(s => {
+        const dt = new Date(s.date).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        return `<option value="${s.id}" ${s.id === state.selectedSessionId ? 'selected' : ''}>${s.trackName} • ${dt} (${s.laps.length}L)${s.isSim ? ' [SIM]' : ''}</option>`;
+      }).join('');
+      if (!state.selectedSessionId) state.selectedSessionId = state.sessions[0].id;
+    }
+
+    function detectCorners(samples) {
+      // Find local speed minima (braking zones / corner apexes)
+      const corners = [];
+      if (!samples || samples.length < 15) return corners;
+      const win = 5;
+      for (let i = win; i < samples.length - win; i++) {
+        const cur = samples[i].speed;
+        let isLocalMin = true;
+        for (let j = i - win; j <= i + win; j++) {
+          if (samples[j].speed < cur) { isLocalMin = false; break; }
+        }
+        const entry = samples[Math.max(0, i - win)].speed;
+        const exit = samples[Math.min(samples.length - 1, i + win)].speed;
+        if (isLocalMin && (entry - cur >= 4 || exit - cur >= 4)) {
+          if (!corners.length || samples[i].dist - corners[corners.length - 1].dist > 28) {
+            corners.push({
+              name: `Turn ${corners.length + 1}`,
+              entry,
+              apex: cur,
+              exit,
+              dist: Math.round(samples[i].dist)
+            });
+          }
+        }
+      }
+      return corners;
+    }
+
+    function loadSelectedSessionAnalysis() {
+      const sel = document.getElementById('history-session-select');
+      state.selectedSessionId = sel.value || state.selectedSessionId;
+      const session = state.sessions.find(s => s.id === state.selectedSessionId);
+      if (!session) {
+        document.getElementById('history-empty').classList.remove('hidden');
+        document.getElementById('history-content').classList.add('hidden');
+        return;
+      }
+
+      document.getElementById('history-empty').classList.add('hidden');
+      document.getElementById('history-content').classList.remove('hidden');
+
+      const bestLap = session.laps.reduce((b, l) => (!b || l.timeMs < b.timeMs ? l : b), null);
+      const selectedLap = state.selectedLapFilter
+        ? session.laps.find(l => l.lapNum === state.selectedLapFilter) || bestLap
+        : bestLap;
+
+      document.getElementById('history-lap-filter-label').textContent = selectedLap ? `Lap ${selectedLap.lapNum}` : 'All Laps';
+
+      // Render Laps table
+      const tbody = document.getElementById('history-laps-tbody');
+      tbody.innerHTML = session.laps.map(l => {
+        const isBest = bestLap && l.lapNum === bestLap.lapNum;
+        const delta = bestLap ? (l.timeMs - bestLap.timeMs) / 1000 : 0;
+        const isSel = selectedLap && l.lapNum === selectedLap.lapNum;
+        return `
+          <tr onclick="state.selectedLapFilter=${l.lapNum};loadSelectedSessionAnalysis()" class="cursor-pointer transition-colors ${isSel ? 'bg-slate-800/80' : 'hover:bg-slate-900'}">
+            <td class="py-2.5 pr-2 font-bold ${isBest ? 'text-emerald-400' : 'text-white'}">L${l.lapNum}${isBest ? ' ★' : ''}</td>
+            <td class="py-2.5 px-2 text-slate-100">${formatTime(l.timeMs)}</td>
+            <td class="py-2.5 px-2 ${delta === 0 ? 'text-emerald-400' : 'text-amber-400'}">${delta === 0 ? 'BEST' : '+' + delta.toFixed(2) + 's'}</td>
+            <td class="py-2.5 px-2 text-rose-400">${l.topSpeed.toFixed(1)}</td>
+            <td class="py-2.5 px-2 text-slate-300">${l.avgSpeed.toFixed(1)}</td>
+            <td class="py-2.5 pl-2 text-right text-cyan-400">${l.minCornerSpeed.toFixed(1)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // Render Corners table (based on selected/best lap)
+      const corners = detectCorners(selectedLap ? selectedLap.samples : session.samples);
+      const cBody = document.getElementById('history-corners-tbody');
+      cBody.innerHTML = corners.length
+        ? corners.map(c => `
+            <tr>
+              <td class="py-2 pr-2 font-bold text-cyan-300">${c.name}</td>
+              <td class="py-2 px-2 text-slate-300">${c.entry.toFixed(1)}</td>
+              <td class="py-2 px-2 font-bold text-amber-400">${c.apex.toFixed(1)}</td>
+              <td class="py-2 px-2 text-emerald-400">${c.exit.toFixed(1)}</td>
+              <td class="py-2 pl-2 text-right text-slate-400">${c.dist}m</td>
+            </tr>
+          `).join('')
+        : `<tr><td colspan="5" class="py-3 text-center text-slate-500">No sharp braking corners detected in this lap.</td></tr>`;
+
+      // Render History Heatmap Canvas
+      const { ctx, w, h } = prepareCanvas('history-canvas');
+      drawBackgroundGrid(ctx, w, h);
+      const pts = selectedLap ? selectedLap.samples : session.samples;
+      if (pts.length > 1) {
+        const toScreen = fitTransform(pts, w, h, 24);
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        for (let i = 1; i < pts.length; i++) {
+          const p1 = toScreen(pts[i - 1]);
+          const p2 = toScreen(pts[i]);
+          ctx.strokeStyle = speedToColor(pts[i].speed, 18, Math.max(45, session.topSpeed));
+          ctx.beginPath();
+          ctx.moveTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.stroke();
+        }
+      }
+
+      // Render Chart.js Speed vs Distance
+      renderSpeedChart(bestLap, selectedLap);
+    }
+
+    function renderSpeedChart(bestLap, selectedLap) {
+      const ctx = document.getElementById('speed-chart').getContext('2d');
+      if (state.speedChart) state.speedChart.destroy();
+
+      const datasets = [];
+      if (bestLap && bestLap.samples.length) {
+        datasets.push({
+          label: `Best Lap (L${bestLap.lapNum})`,
+          data: bestLap.samples.map(s => ({ x: s.dist, y: s.speed })),
+          borderColor: '#10b981',
+          backgroundColor: 'rgba(16,185,129,0.1)',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.25
+        });
+      }
+      if (selectedLap && bestLap && selectedLap.lapNum !== bestLap.lapNum) {
+        datasets.push({
+          label: `Lap ${selectedLap.lapNum}`,
+          data: selectedLap.samples.map(s => ({ x: s.dist, y: s.speed })),
+          borderColor: '#06b6d4',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.25
+        });
+      }
+
+      state.speedChart = new Chart(ctx, {
+        type: 'line',
+        data: { datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: {
+              type: 'linear',
+              title: { display: false },
+              ticks: { color: '#64748b', font: { size: 10 } },
+              grid: { color: 'rgba(34,43,58,0.4)' }
+            },
+            y: {
+              ticks: { color: '#64748b', font: { size: 10 } },
+              grid: { color: 'rgba(34,43,58,0.4)' }
+            }
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 10. TRACKS MANAGEMENT & EXPORT (CSV / JSON)
+    // =========================================================================
+    function renderSavedTracksList() {
+      const container = document.getElementById('saved-tracks-list');
+      if (!state.tracks.length) {
+        container.innerHTML = `<p class="text-xs text-slate-500 py-3 text-center">No saved tracks yet. Map your first track to get started!</p>`;
+        return;
+      }
+      container.innerHTML = state.tracks.map(t => {
+        const isActive = t.id === state.activeTrackId;
+        return `
+          <div class="p-3 rounded-xl border flex items-center justify-between gap-2 ${isActive ? 'bg-emerald-950/30 border-emerald-500/50' : 'bg-slate-950/60 border-slate-800'}">
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-white truncate">${t.name}</div>
+              <div class="text-[11px] font-mono text-slate-400">${Math.round(t.length)}m • ${t.points.length} pts</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="selectActiveTrack('${t.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold ${isActive ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}">
+                ${isActive ? 'Active' : 'Load'}
+              </button>
+              <button onclick="deleteTrack('${t.id}')" class="p-1.5 rounded-lg bg-slate-800 text-rose-400 hover:bg-rose-950">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function selectActiveTrack(id) {
+      state.activeTrackId = id;
+      saveToStorage();
+      updateHeaderTrackName();
+      renderSavedTracksList();
+      showToast(`Loaded "${getActiveTrack().name}"`, 'emerald');
+    }
+
+    function deleteTrack(id) {
+      openConfirmModal('Delete Track', 'Are you sure you want to delete this track? Recorded sessions will remain.', () => {
+        state.tracks = state.tracks.filter(t => t.id !== id);
+        if (state.activeTrackId === id) state.activeTrackId = state.tracks[0]?.id || null;
+        saveToStorage();
+        updateHeaderTrackName();
+        renderSavedTracksList();
+      });
+    }
+
+    function deleteSelectedSession() {
+      if (!state.selectedSessionId) return;
+      openConfirmModal('Delete Session', 'Permanently delete this racing session telemetry?', () => {
+        state.sessions = state.sessions.filter(s => s.id !== state.selectedSessionId);
+        state.selectedSessionId = state.sessions[0]?.id || null;
+        saveToStorage();
+        populateHistorySelect();
+        loadSelectedSessionAnalysis();
+      });
+    }
+
+    function exportSelectedSessionCSV() {
+      const session = state.sessions.find(s => s.id === state.selectedSessionId);
+      if (!session) return showToast('No session selected to export.', 'amber');
+      const header = 'timestamp,lap,lat,lng,x_m,y_m,speed_kmh,g_force,lap_dist_m\n';
+      const rows = session.samples.map(s => `${s.timestamp},${s.lap},${s.lat},${s.lng},${s.x},${s.y},${s.speed},${s.gForce},${s.dist}`).join('\n');
+      downloadFile(`${session.trackName.replace(/\s+/g, '_')}_${session.id}.csv`, header + rows, 'text/csv');
+      showToast('CSV exported!', 'emerald');
+    }
+
+    function exportAllJSON() {
+      const payload = JSON.stringify({ tracks: state.tracks, sessions: state.sessions }, null, 2);
+      downloadFile(`apextrack_backup_${Date.now()}.json`, payload, 'application/json');
+      showToast('JSON backup downloaded!', 'emerald');
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function confirmClearAllData() {
+      openConfirmModal('Clear All Data', 'This will permanently delete all saved tracks and racing sessions from this browser.', () => {
+        state.tracks = [];
+        state.sessions = [];
+        state.activeTrackId = null;
+        state.selectedSessionId = null;
+        localStorage.removeItem(STORAGE_KEYS.TRACKS);
+        localStorage.removeItem(STORAGE_KEYS.SESSIONS);
+        localStorage.removeItem(STORAGE_KEYS.ACTIVE_TRACK_ID);
+        updateHeaderTrackName();
+        renderSavedTracksList();
+        showToast('All data cleared.', 'cyan');
+      });
+    }
+
+    // Handle responsive canvas resize
+    window.addEventListener('resize', () => {
+      if (state.activeTab === 'map') renderMapCanvas();
+      if (state.activeTab === 'race') renderRaceCanvas();
+      if (state.activeTab === 'history') loadSelectedSessionAnalysis();
+    });
+
+    // =========================================================================
+    // INIT
+    // =========================================================================
+    window.addEventListener('load', () => {
+      loadFromStorage();
+      buildSimTrackShape();
+      lucide.createIcons();
+      renderMapCanvas();
+    });
+  </script>
+</body>
+</html>
