@@ -1,0 +1,1265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#090d16">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>ApexTrack v2 — Kart Telemetry</title>
+<style>
+  :root {
+    --bg: #090d16;
+    --card: #111827;
+    --card-2: #172033;
+    --border: #243047;
+    --text: #f3f6fc;
+    --muted: #8ea0bd;
+    --accent: #00e5ff;
+    --green: #10b981;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --purple: #8b5cf6;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  header {
+    position: sticky; top: 0; z-index: 30;
+    background: rgba(9, 13, 22, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 8px;
+    font-weight: 800; letter-spacing: 0.4px; font-size: 15px;
+  }
+  .brand-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+  }
+  .badge-v2 {
+    font-size: 10px; font-weight: 700; padding: 2px 6px;
+    border-radius: 6px; background: rgba(0,229,255,0.14);
+    color: var(--accent); border: 1px solid rgba(0,229,255,0.3);
+  }
+  .hdr-actions { display: flex; align-items: center; gap: 6px; }
+  .pill-btn {
+    border: 1px solid var(--border); background: var(--card-2);
+    color: var(--text); font-size: 11px; font-weight: 700;
+    padding: 6px 10px; border-radius: 999px; cursor: pointer;
+  }
+  .pill-btn.active {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: var(--amber); color: #fcd34d;
+  }
+  .mode-tabs {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 6px; padding: 10px 14px 4px;
+  }
+  .tab-btn {
+    background: var(--card); border: 1px solid var(--border);
+    color: var(--muted); font-size: 12px; font-weight: 700;
+    padding: 9px 4px; border-radius: 10px; cursor: pointer;
+    text-align: center;
+  }
+  .tab-btn.active {
+    background: rgba(0, 229, 255, 0.12);
+    border-color: var(--accent); color: var(--accent);
+  }
+  main { padding: 10px 14px 90px; max-width: 720px; margin: 0 auto; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .status-strip {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
+  }
+  .chip {
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    background: var(--card); border: 1px solid var(--border);
+    padding: 4px 8px; border-radius: 8px;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .chip b { color: var(--text); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
+  .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.warn { background: var(--amber); }
+  .canvas-card {
+    position: relative; background: #060910;
+    border: 1px solid var(--border); border-radius: 14px;
+    overflow: hidden; margin-bottom: 10px;
+  }
+  canvas.track-canvas {
+    display: block; width: 100%; height: 290px;
+  }
+  .canvas-overlay {
+    position: absolute; top: 8px; left: 8px; right: 8px;
+    display: flex; justify-content: space-between; pointer-events: none;
+    font-size: 11px; color: var(--muted);
+  }
+  .ov-badge {
+    background: rgba(9, 13, 22, 0.78);
+    border: 1px solid rgba(36,48,71,0.9);
+    padding: 3px 8px; border-radius: 6px;
+  }
+  .legend {
+    position: absolute; bottom: 8px; left: 8px;
+    background: rgba(9, 13, 22, 0.78);
+    border: 1px solid rgba(36,48,71,0.9);
+    padding: 4px 8px; border-radius: 6px;
+    font-size: 10px; color: var(--muted);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .grad-bar {
+    width: 64px; height: 6px; border-radius: 3px;
+    background: linear-gradient(90deg, #ef4444, #f59e0b, #10b981, #00e5ff);
+  }
+  .hero-grid {
+    display: grid; grid-template-columns: 1.2fr 1fr; gap: 8px; margin-bottom: 8px;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px;
+  }
+  .speed-card {
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .speed-val {
+    font-size: 46px; font-weight: 900; line-height: 1;
+    color: var(--accent); font-variant-numeric: tabular-nums;
+  }
+  .speed-unit { font-size: 12px; color: var(--muted); font-weight: 700; margin-top: 2px; }
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px;
+  }
+  .kpi-grid.three { grid-template-columns: repeat(3, 1fr); }
+  .kpi-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+  .kpi-val {
+    font-size: 20px; font-weight: 800; margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .delta-pos { color: var(--red); }
+  .delta-neg { color: var(--green); }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .btn {
+    flex: 1; min-width: 120px;
+    border: none; border-radius: 12px;
+    padding: 13px 14px; font-size: 14px; font-weight: 800;
+    cursor: pointer; color: #050a14; background: var(--accent);
+  }
+  .btn.green { background: var(--green); color: #03150e; }
+  .btn.red { background: var(--red); color: #fff; }
+  .btn.amber { background: var(--amber); color: #1b1102; }
+  .btn.ghost {
+    background: var(--card-2); color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .section-title {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.7px;
+    color: var(--muted); font-weight: 800; margin: 12px 0 8px;
+  }
+  .setting-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 0; border-bottom: 1px solid var(--border); gap: 12px;
+    font-size: 13px;
+  }
+  .setting-row:last-child { border-bottom: none; }
+  .setting-row small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  input[type="number"], input[type="range"], select {
+    background: var(--card-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 8px; font-size: 13px;
+  }
+  .session-item {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; margin-bottom: 8px;
+  }
+  .session-hdr {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    margin-bottom: 6px;
+  }
+  .session-title { font-weight: 800; font-size: 14px; }
+  .session-meta { font-size: 11px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+  th, td {
+    text-align: left; padding: 6px 4px;
+    border-bottom: 1px solid rgba(36,48,71,0.7);
+    font-variant-numeric: tabular-nums;
+  }
+  th { color: var(--muted); font-weight: 700; font-size: 11px; }
+  .note {
+    font-size: 11px; color: var(--muted); line-height: 1.45;
+    background: rgba(17,24,39,0.7); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px;
+  }
+  .chart-canvas { width: 100%; height: 150px; display: block; }
+  .toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: #172033; color: var(--text); border: 1px solid var(--accent);
+    padding: 10px 16px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    z-index: 99; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="brand-dot"></span>
+    <span>ApexTrack</span>
+    <span class="badge-v2">v2 KALMAN</span>
+  </div>
+  <div class="hdr-actions">
+    <button id="simToggle" class="pill-btn">Sim: OFF</button>
+    <button id="settingsBtn" class="pill-btn">Filter</button>
+  </div>
+</header>
+
+<div class="mode-tabs">
+  <button class="tab-btn active" data-tab="freedrive">Free Drive</button>
+  <button class="tab-btn" data-tab="map">Map Track</button>
+  <button class="tab-btn" data-tab="race">Race Live</button>
+  <button class="tab-btn" data-tab="history">History</button>
+</div>
+
+<main>
+  <!-- Live Filter Diagnostics Strip -->
+  <div class="status-strip">
+    <div class="chip"><span id="gpsDot" class="dot"></span> GPS: <b id="gpsState">Idle</b></div>
+    <div class="chip">Acc: <b id="gpsAcc">--</b> m</div>
+    <div class="chip">Fixes: <b id="fixCount">0</b></div>
+    <div class="chip">Rejected: <b id="rejCount">0</b></div>
+    <div class="chip">G-Force: <b id="gForceVal">0.00</b> g</div>
+  </div>
+
+  <!-- VIEW 1: FREE DRIVE (TRACKLESS MODE) -->
+  <section id="view-freedrive" class="view active">
+    <div class="canvas-card">
+      <canvas id="canvasFree" class="track-canvas"></canvas>
+      <div class="canvas-overlay">
+        <span class="ov-badge">TRACKLESS / FREE DRIVE</span>
+        <span class="ov-badge" id="freePtsBadge">0 pts</span>
+      </div>
+      <div class="legend">
+        <span>Slow</span><span class="grad-bar"></span><span>Fast</span>
+      </div>
+    </div>
+
+    <div class="hero-grid">
+      <div class="card speed-card">
+        <div class="speed-val" id="freeSpeed">0.0</div>
+        <div class="speed-unit">KM/H (FILTERED)</div>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:6px;">
+        <div>
+          <div class="kpi-label">Elapsed Time</div>
+          <div class="kpi-val" id="freeTime">00:00.0</div>
+        </div>
+        <div>
+          <div class="kpi-label">Distance</div>
+          <div class="kpi-val" id="freeDist">0.00 km</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="kpi-grid three">
+      <div class="card">
+        <div class="kpi-label">Max Speed</div>
+        <div class="kpi-val" id="freeMax">0.0</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Avg Speed</div>
+        <div class="kpi-val" id="freeAvg">0.0</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Peak G</div>
+        <div class="kpi-val" id="freePeakG">0.00</div>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="btnFreeStart" class="btn green">Start Free Drive</button>
+      <button id="btnFreeStop" class="btn red" disabled>Stop &amp; Save</button>
+    </div>
+
+    <div class="note">
+      <b>Trackless Mode:</b> Press <b>Start Free Drive</b> and drive anywhere—no lap loop required. Every GPS reading runs through the 2D Kalman filter, spike rejector, stationary deadband, and Catmull-Rom spline smoother.
+    </div>
+  </section>
+
+  <!-- VIEW 2: MAP TRACK -->
+  <section id="view-map" class="view">
+    <div class="canvas-card">
+      <canvas id="canvasMap" class="track-canvas"></canvas>
+      <div class="canvas-overlay">
+        <span class="ov-badge">TRACK MAPPING</span>
+        <span class="ov-badge" id="mapStatusBadge">Ready</span>
+      </div>
+    </div>
+
+    <div class="kpi-grid three">
+      <div class="card">
+        <div class="kpi-label">Track Length</div>
+        <div class="kpi-val" id="mapDist">0 m</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Speed</div>
+        <div class="kpi-val" id="mapSpeed">0.0</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Start Dist</div>
+        <div class="kpi-val" id="mapStartDist">-- m</div>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="btnMapStart" class="btn">Start Track Map</button>
+      <button id="btnMapComplete" class="btn green" disabled>Complete Map</button>
+      <button id="btnMapClear" class="btn ghost">Clear</button>
+    </div>
+
+    <div class="note">
+      Drive one clean lap around the center or inside edge. When you return within <b>18 m</b> of the start point (after 80 m), it auto-closes the loop and sets the Start/Finish gate. You can also tap <b>Complete Map</b> manually.
+    </div>
+  </section>
+
+  <!-- VIEW 3: RACE LIVE -->
+  <section id="view-race" class="view">
+    <div class="canvas-card">
+      <canvas id="canvasRace" class="track-canvas"></canvas>
+      <div class="canvas-overlay">
+        <span class="ov-badge" id="raceTrackBadge">No Track Mapped</span>
+        <span class="ov-badge" id="raceLapBadge">LAP 1</span>
+      </div>
+      <div class="legend">
+        <span>Slow</span><span class="grad-bar"></span><span>Fast</span>
+      </div>
+    </div>
+
+    <div class="hero-grid">
+      <div class="card speed-card">
+        <div class="speed-val" id="raceSpeed">0.0</div>
+        <div class="speed-unit">KM/H</div>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:6px;">
+        <div>
+          <div class="kpi-label">Current Lap</div>
+          <div class="kpi-val" id="raceCurLap">00:00.0</div>
+        </div>
+        <div>
+          <div class="kpi-label">Delta vs Best</div>
+          <div class="kpi-val" id="raceDelta">--</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="kpi-grid three">
+      <div class="card">
+        <div class="kpi-label">Best Lap</div>
+        <div class="kpi-val" id="raceBestLap">--:--.-</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Last Lap</div>
+        <div class="kpi-val" id="raceLastLap">--:--.-</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Max Speed</div>
+        <div class="kpi-val" id="raceMaxSpeed">0.0</div>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="btnRaceStart" class="btn green">Start Race</button>
+      <button id="btnRaceStop" class="btn red" disabled>Stop &amp; Save</button>
+    </div>
+
+    <div id="lapTableWrap" class="card" style="display:none;">
+      <div class="kpi-label">Recorded Laps</div>
+      <table>
+        <thead><tr><th>Lap</th><th>Time</th><th>Max km/h</th><th>Avg km/h</th></tr></thead>
+        <tbody id="raceLapBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- VIEW 4: HISTORY -->
+  <section id="view-history" class="view">
+    <div class="btn-row">
+      <button id="btnExportAllJson" class="btn ghost">Export All JSON</button>
+      <button id="btnClearHistory" class="btn red" style="flex:0.6;">Clear All</button>
+    </div>
+    <div id="historyDetail" class="card" style="display:none;margin-bottom:10px;">
+      <div class="session-hdr">
+        <div class="session-title" id="detTitle">Session</div>
+        <button id="detClose" class="pill-btn">Close</button>
+      </div>
+      <div class="kpi-grid three" style="margin-top:8px;">
+        <div><div class="kpi-label">Duration</div><div class="kpi-val" id="detDur" style="font-size:16px;">--</div></div>
+        <div><div class="kpi-label">Distance</div><div class="kpi-val" id="detDist" style="font-size:16px;">--</div></div>
+        <div><div class="kpi-label">Max Speed</div><div class="kpi-val" id="detMax" style="font-size:16px;">--</div></div>
+      </div>
+      <div class="canvas-card" style="margin-top:8px;">
+        <canvas id="canvasDetailMap" class="track-canvas" style="height:210px;"></canvas>
+      </div>
+      <div class="section-title">Speed vs Time</div>
+      <div class="canvas-card" style="padding:8px;">
+        <canvas id="canvasDetailChart" class="chart-canvas"></canvas>
+      </div>
+      <div id="detCornersWrap" style="margin-top:8px;"></div>
+      <div class="btn-row" style="margin-top:10px;margin-bottom:0;">
+        <button id="detExportCsv" class="btn ghost">Download CSV</button>
+        <button id="detDelete" class="btn red">Delete</button>
+      </div>
+    </div>
+    <div id="historyList"></div>
+  </section>
+
+  <!-- VIEW 5: FILTER SETTINGS PANEL (overlay modal) -->
+  <section id="view-settings" class="view">
+    <div class="card">
+      <div class="session-hdr">
+        <div class="session-title">Kalman &amp; GPS Smoothing Settings</div>
+        <button id="closeSettings" class="pill-btn">Done</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <b>Max Allowed GPS Accuracy (m)</b>
+          <small>Reject raw fixes worse than this accuracy radius.</small>
+        </div>
+        <input type="number" id="cfgMaxAcc" min="5" max="100" step="1" style="width:74px;">
+      </div>
+      <div class="setting-row">
+        <div>
+          <b>Max Kart Speed Spike (km/h)</b>
+          <small>Reject teleport jumps exceeding this speed.</small>
+        </div>
+        <input type="number" id="cfgMaxSpeed" min="30" max="250" step="5" style="width:74px;">
+      </div>
+      <div class="setting-row">
+        <div>
+          <b>Stationary Deadband (m)</b>
+          <small>Ignore micro-movements smaller than this when slow.</small>
+        </div>
+        <input type="number" id="cfgDeadband" min="0.5" max="5" step="0.1" style="width:74px;">
+      </div>
+      <div class="setting-row">
+        <div>
+          <b>Kalman Process Noise (Q)</b>
+          <small>Lower = smoother racing line; Higher = faster corner snap.</small>
+        </div>
+        <input type="number" id="cfgQ" min="0.2" max="10" step="0.2" style="width:74px;">
+      </div>
+      <div class="setting-row">
+        <div>
+          <b>Display Spline Smoothing</b>
+          <small>Draw Catmull-Rom curve through filtered coordinates.</small>
+        </div>
+        <input type="checkbox" id="cfgSpline" style="width:20px;height:20px;">
+      </div>
+      <div class="note" style="margin-top:10px;">
+        <b>Tip for APK / HTTPS:</b> Browsers block GPS on local <code>file:///</code> paths. Host on Vercel / Netlify Drop (HTTPS) or wrap this file into an Android APK using FreeWebToApk / html2app.dev / Capacitor.
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------------- STATE & STORAGE ----------------
+  const LS_TRACK = 'apextrack_v2_track';
+  const LS_SESSIONS = 'apextrack_v2_sessions';
+  const LS_CFG = 'apextrack_v2_cfg';
+
+  let cfg = Object.assign({
+    maxAcc: 18,
+    maxSpeedKmh: 130,
+    deadbandM: 1.2,
+    qNoise: 1.6,
+    spline: true
+  }, loadJSON(LS_CFG, {}));
+
+  let track = loadJSON(LS_TRACK, null); // { originLat, originLon, points:[{x,y}], lengthM }
+  let sessions = loadJSON(LS_SESSIONS, []);
+
+  let activeTab = 'freedrive';
+  let mode = 'idle'; // 'idle' | 'freedrive' | 'map' | 'race'
+  let simOn = false;
+  let simTimer = null;
+  let simT = 0;
+  let watchId = null;
+  let wakeLock = null;
+
+  // Sensor & filter diagnostics
+  let fixCount = 0;
+  let rejCount = 0;
+  let lastAcc = null;
+  let currentG = 0;
+  let peakG = 0;
+
+  // Current active recording
+  let origin = null; // { lat, lon }
+  let rawPts = [];
+  let filteredPts = []; // { x, y, t, spdKmh, g }
+  let sessionStartT = 0;
+  let totalDistM = 0;
+  let maxSpeed = 0;
+  let curSpeed = 0;
+
+  // Race-specific state
+  let laps = [];
+  let lapStartT = 0;
+  let lapStartIdx = 0;
+  let lastCrossT = 0;
+  let bestLapMs = null;
+
+  // ---------------- 2D KALMAN FILTER ----------------
+  // State: [x, y, vx, vy] in local ENU meters
+  class Kalman2D {
+    constructor(q = 1.6) {
+      this.q = q;
+      this.reset();
+    }
+    reset() {
+      this.init = false;
+      this.x = 0; this.y = 0;
+      this.vx = 0; this.vy = 0;
+      this.p = 10; this.pv = 10;
+      this.lastT = 0;
+    }
+    update(mx, my, tMs, accM) {
+      if (!this.init) {
+        this.x = mx; this.y = my;
+        this.vx = 0; this.vy = 0;
+        this.p = Math.max(1, accM);
+        this.pv = 4;
+        this.lastT = tMs;
+        this.init = true;
+        return { x: this.x, y: this.y, vx: 0, vy: 0, spdMs: 0, ok: true };
+      }
+      const dt = Math.max(0.05, Math.min(2.0, (tMs - this.lastT) / 1000));
+      // Predict
+      const px = this.x + this.vx * dt;
+      const py = this.y + this.vy * dt;
+      const pPred = this.p + this.q * dt * dt;
+      const pvPred = this.pv + this.q * dt;
+
+      // Innovation
+      const dx = mx - px;
+      const dy = my - py;
+      const r = Math.max(1.5, accM * 0.65);
+
+      // Kalman gains
+      const kPos = pPred / (pPred + r);
+      const kVel = pvPred / (pvPred + r * 2.2);
+
+      this.x = px + kPos * dx;
+      this.y = py + kPos * dy;
+      const instVx = (mx - this.x) / dt;
+      const instVy = (my - this.y) / dt;
+      this.vx = this.vx + kVel * ((dx / dt) - this.vx);
+      this.vy = this.vy + kVel * ((dy / dt) - this.vy);
+
+      this.p = (1 - kPos) * pPred;
+      this.pv = (1 - kVel) * pvPred;
+      this.lastT = tMs;
+
+      const spdMs = Math.hypot(this.vx, this.vy);
+      return { x: this.x, y: this.y, vx: this.vx, vy: this.vy, spdMs, ok: true };
+    }
+  }
+
+  const kf = new Kalman2D(cfg.qNoise);
+
+  // ---------------- HELPERS ----------------
+  function loadJSON(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      return v ? JSON.parse(v) : fallback;
+    } catch { return fallback; }
+  }
+  function saveJSON(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.style.display = 'block';
+    clearTimeout(el._tm);
+    el._tm = setTimeout(() => { el.style.display = 'none'; }, 2600);
+  }
+  function fmtTime(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return '00:00.0';
+    const s = ms / 1000;
+    const m = Math.floor(s / 60);
+    const rem = s - m * 60;
+    return `${String(m).padStart(2, '0')}:${rem.toFixed(1).padStart(4, '0')}`;
+  }
+  function latLonToLocal(lat, lon, orig) {
+    const R = 6378137;
+    const dLat = (lat - orig.lat) * Math.PI / 180;
+    const dLon = (lon - orig.lon) * Math.PI / 180;
+    const cosLat = Math.cos(orig.lat * Math.PI / 180);
+    return { x: dLon * R * cosLat, y: dLat * R };
+  }
+  function speedColor(spd, maxSpd) {
+    const ratio = Math.max(0, Math.min(1, spd / Math.max(25, maxSpd)));
+    if (ratio < 0.33) {
+      return '#ef4444';
+    } else if (ratio < 0.62) {
+      return '#f59e0b';
+    } else if (ratio < 0.85) {
+      return '#10b981';
+    }
+    return '#00e5ff';
+  }
+  async function requestWakeLock() {
+    if ('wakeLock' in navigator) {
+      try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+    }
+  }
+  function releaseWakeLock() {
+    if (wakeLock) { try { wakeLock.release(); } catch {} wakeLock = null; }
+  }
+
+  // ---------------- MOTION / G-FORCE ----------------
+  window.addEventListener('devicemotion', (e) => {
+    const a = e.acceleration;
+    if (!a || a.x == null) return;
+    const g = Math.hypot(a.x, a.y, a.z || 0) / 9.81;
+    currentG = currentG * 0.7 + g * 0.3;
+    if (mode !== 'idle' && currentG > peakG) peakG = currentG;
+  });
+
+  // ---------------- SENSOR INGESTION & FILTERING ----------------
+  function onRawFix(lat, lon, accM, tMs, sensorSpdMs) {
+    lastAcc = accM;
+    updateDiagUI(true);
+
+    if (mode === 'idle') return;
+    if (accM > cfg.maxAcc) {
+      rejCount++;
+      updateDiagUI(true);
+      return;
+    }
+
+    if (!origin) {
+      origin = (mode === 'race' && track) ? { lat: track.originLat, lon: track.originLon } : { lat, lon };
+      kf.q = cfg.qNoise;
+      kf.reset();
+    }
+
+    const pt = latLonToLocal(lat, lon, origin);
+
+    // Outlier / teleport spike rejection
+    const prev = filteredPts[filteredPts.length - 1];
+    if (prev) {
+      const dt = Math.max(0.05, (tMs - prev.t) / 1000);
+      const jumpM = Math.hypot(pt.x - prev.x, pt.y - prev.y);
+      const impliedKmh = (jumpM / dt) * 3.6;
+      if (impliedKmh > cfg.maxSpeedKmh) {
+        rejCount++;
+        updateDiagUI(true);
+        return;
+      }
+      // Stationary deadband to suppress micro-jitter
+      if (jumpM < cfg.deadbandM && (sensorSpdMs == null || sensorSpdMs * 3.6 < 2.2)) {
+        curSpeed = 0;
+        return;
+      }
+    }
+
+    const est = kf.update(pt.x, pt.y, tMs, accM);
+    let spdKmh = (sensorSpdMs != null && Number.isFinite(sensorSpdMs) && sensorSpdMs >= 0)
+      ? (sensorSpdMs * 3.6 * 0.65 + est.spdMs * 3.6 * 0.35)
+      : est.spdMs * 3.6;
+
+    if (spdKmh < 1.2) spdKmh = 0;
+    if (prev) {
+      const d = Math.hypot(est.x - prev.x, est.y - prev.y);
+      if (d >= 0.4 && d < 60) totalDistM += d;
+    }
+
+    curSpeed = spdKmh;
+    if (spdKmh > maxSpeed) maxSpeed = spdKmh;
+    fixCount++;
+
+    filteredPts.push({ x: est.x, y: est.y, t: tMs, spdKmh, g: currentG });
+    rawPts.push({ x: pt.x, y: pt.y, t: tMs });
+
+    // Mode-specific logic
+    if (mode === 'map' && filteredPts.length > 20 && totalDistM > 80) {
+      const s = filteredPts[0];
+      const dStart = Math.hypot(est.x - s.x, est.y - s.y);
+      if (dStart < 18) {
+        completeTrackMap();
+      }
+    } else if (mode === 'race' && track && track.points.length > 5) {
+      const s = track.points[0];
+      const dStart = Math.hypot(est.x - s.x, est.y - s.y);
+      if (dStart < 18 && (tMs - lastCrossT) > 10000) {
+        const lapMs = tMs - lapStartT;
+        const slice = filteredPts.slice(lapStartIdx);
+        const lapMax = slice.reduce((m, p) => Math.max(m, p.spdKmh), 0);
+        const lapAvg = slice.length ? slice.reduce((a, p) => a + p.spdKmh, 0) / slice.length : 0;
+        laps.push({ num: laps.length + 1, ms: lapMs, max: lapMax, avg: lapAvg });
+        if (bestLapMs == null || lapMs < bestLapMs) bestLapMs = lapMs;
+        lapStartT = tMs;
+        lapStartIdx = filteredPts.length;
+        lastCrossT = tMs;
+        renderLapTable();
+        toast(`Lap ${laps.length}: ${fmtTime(lapMs)}`);
+      }
+    }
+    updateDiagUI(true);
+  }
+
+  function startGPS() {
+    if (simOn) {
+      startSim();
+      return;
+    }
+    if (!navigator.geolocation) {
+      toast('Geolocation not supported on this browser');
+      return;
+    }
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const c = pos.coords;
+        onRawFix(c.latitude, c.longitude, c.accuracy || 10, pos.timestamp || Date.now(), c.speed);
+      },
+      (err) => {
+        document.getElementById('gpsState').textContent = 'Err: ' + err.code;
+        document.getElementById('gpsDot').className = 'dot warn';
+        toast('GPS error: ' + err.message);
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+    );
+  }
+
+  function stopGPS() {
+    if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+    if (simTimer) { clearInterval(simTimer); simTimer = null; }
+  }
+
+  // ---------------- SIMULATION MODE ----------------
+  function startSim() {
+    if (simTimer) clearInterval(simTimer);
+    simT = 0;
+    const baseLat = 6.9600, baseLon = 79.9900;
+    simTimer = setInterval(() => {
+      simT += 0.25;
+      // Smooth kidney-shaped kart circuit in local meters
+      const w = simT * 0.22;
+      const r = 68 + 18 * Math.sin(2 * w) + 10 * Math.cos(3 * w);
+      const sx = r * Math.cos(w) + (Math.random() - 0.5) * 2.2;
+      const sy = r * 0.68 * Math.sin(w) + (Math.random() - 0.5) * 2.2;
+      const lat = baseLat + sy / 111320;
+      const lon = baseLon + sx / (111320 * Math.cos(baseLat * Math.PI / 180));
+      const spdMs = 11 + 5 * Math.sin(2 * w + 1.2);
+      currentG = 0.25 + 0.65 * Math.abs(Math.cos(2 * w));
+      if (currentG > peakG) peakG = currentG;
+      onRawFix(lat, lon, 4.5 + Math.random() * 2, Date.now(), spdMs);
+    }, 250);
+  }
+
+  // ---------------- TRACK & SESSION ACTIONS ----------------
+  function resetRecording() {
+    origin = null;
+    rawPts = [];
+    filteredPts = [];
+    totalDistM = 0;
+    maxSpeed = 0;
+    curSpeed = 0;
+    peakG = 0;
+    fixCount = 0;
+    rejCount = 0;
+    sessionStartT = Date.now();
+    kf.q = cfg.qNoise;
+    kf.reset();
+  }
+
+  // Free Drive
+  document.getElementById('btnFreeStart').onclick = () => {
+    resetRecording();
+    mode = 'freedrive';
+    requestWakeLock();
+    startGPS();
+    document.getElementById('btnFreeStart').disabled = true;
+    document.getElementById('btnFreeStop').disabled = false;
+    toast('Free Drive started');
+  };
+  document.getElementById('btnFreeStop').onclick = () => {
+    stopGPS(); releaseWakeLock();
+    if (filteredPts.length > 2) saveSession('Free Drive');
+    mode = 'idle';
+    document.getElementById('btnFreeStart').disabled = false;
+    document.getElementById('btnFreeStop').disabled = true;
+  };
+
+  // Map Track
+  document.getElementById('btnMapStart').onclick = () => {
+    resetRecording();
+    mode = 'map';
+    requestWakeLock();
+    startGPS();
+    document.getElementById('btnMapStart').disabled = true;
+    document.getElementById('btnMapComplete').disabled = false;
+    document.getElementById('mapStatusBadge').textContent = 'Mapping...';
+    toast('Drive 1 lap to map track');
+  };
+  document.getElementById('btnMapComplete').onclick = completeTrackMap;
+  document.getElementById('btnMapClear').onclick = () => {
+    track = null;
+    localStorage.removeItem(LS_TRACK);
+    document.getElementById('raceTrackBadge').textContent = 'No Track Mapped';
+    toast('Saved track cleared');
+  };
+  function completeTrackMap() {
+    if (filteredPts.length < 5) {
+      toast('Need more points to save track');
+      return;
+    }
+    stopGPS(); releaseWakeLock();
+    mode = 'idle';
+    track = {
+      originLat: origin.lat,
+      originLon: origin.lon,
+      points: filteredPts.map(p => ({ x: p.x, y: p.y })),
+      lengthM: totalDistM
+    };
+    saveJSON(LS_TRACK, track);
+    document.getElementById('btnMapStart').disabled = false;
+    document.getElementById('btnMapComplete').disabled = true;
+    document.getElementById('mapStatusBadge').textContent = 'Saved!';
+    document.getElementById('raceTrackBadge').textContent = `Track: ${Math.round(track.lengthM)} m`;
+    toast(`Track saved (${Math.round(track.lengthM)} m)`);
+    switchTab('race');
+  }
+
+  // Race Mode
+  document.getElementById('btnRaceStart').onclick = () => {
+    if (!track) {
+      toast('Map a track first, or use Free Drive');
+      return;
+    }
+    resetRecording();
+    laps = [];
+    bestLapMs = null;
+    lapStartT = Date.now();
+    lastCrossT = Date.now();
+    lapStartIdx = 0;
+    mode = 'race';
+    requestWakeLock();
+    startGPS();
+    document.getElementById('btnRaceStart').disabled = true;
+    document.getElementById('btnRaceStop').disabled = false;
+    document.getElementById('lapTableWrap').style.display = 'block';
+    document.getElementById('raceLapBody').innerHTML = '';
+    toast('Race telemetry live!');
+  };
+  document.getElementById('btnRaceStop').onclick = () => {
+    stopGPS(); releaseWakeLock();
+    if (filteredPts.length > 2) saveSession('Race Session', laps);
+    mode = 'idle';
+    document.getElementById('btnRaceStart').disabled = false;
+    document.getElementById('btnRaceStop').disabled = true;
+  };
+
+  function saveSession(type, lapList = []) {
+    const durMs = Date.now() - sessionStartT;
+    const avgSpd = filteredPts.length
+      ? filteredPts.reduce((a, p) => a + p.spdKmh, 0) / filteredPts.length
+      : 0;
+    const s = {
+      id: 's_' + Date.now(),
+      type,
+      date: new Date().toLocaleString(),
+      durationMs: durMs,
+      distanceM: totalDistM,
+      maxSpeed,
+      avgSpeed: avgSpd,
+      peakG,
+      laps: lapList,
+      points: filteredPts.map(p => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), t: p.t, spd: +p.spdKmh.toFixed(1), g: +p.g.toFixed(2) }))
+    };
+    sessions.unshift(s);
+    saveJSON(LS_SESSIONS, sessions);
+    renderHistory();
+    toast(`${type} saved to History`);
+  }
+
+  function renderLapTable() {
+    const tb = document.getElementById('raceLapBody');
+    tb.innerHTML = laps.map(l =>
+      `<tr><td>${l.num}</td><td><b>${fmtTime(l.ms)}</b></td><td>${l.max.toFixed(1)}</td><td>${l.avg.toFixed(1)}</td></tr>`
+    ).join('');
+  }
+
+  // ---------------- CORNER DETECTION ----------------
+  function detectCorners(pts) {
+    const corners = [];
+    if (pts.length < 10) return corners;
+    let inCorner = false;
+    let minSpd = 999, idx = 0;
+    for (let i = 2; i < pts.length - 2; i++) {
+      const a = pts[i - 2], b = pts[i], c = pts[i + 2];
+      const ang1 = Math.atan2(b.y - a.y, b.x - a.x);
+      const ang2 = Math.atan2(c.y - b.y, c.x - b.x);
+      let dAng = Math.abs(ang2 - ang1);
+      if (dAng > Math.PI) dAng = 2 * Math.PI - dAng;
+      if (dAng > 0.32 && b.spd > 5) {
+        if (!inCorner || b.spd < minSpd) {
+          inCorner = true; minSpd = b.spd; idx = i;
+        }
+      } else if (inCorner) {
+        corners.push({ turn: corners.length + 1, apexKmh: minSpd, g: pts[idx].g || 0 });
+        inCorner = false; minSpd = 999;
+      }
+    }
+    return corners;
+  }
+
+  // ---------------- SMOOTH CANVAS RENDERER ----------------
+  function drawPathCanvas(canvasId, pts, refTrack = null) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const w = Math.floor(rect.width * dpr);
+    const h = Math.floor(rect.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w; canvas.height = h;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cw = rect.width, ch = rect.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    // Subtle grid
+    ctx.strokeStyle = 'rgba(36, 48, 71, 0.35)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < cw; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ch); ctx.stroke(); }
+    for (let y = 0; y < ch; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cw, y); ctx.stroke(); }
+
+    const all = (refTrack && refTrack.length ? refTrack : []).concat(pts || []);
+    if (all.length === 0) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Waiting for GPS signal...', cw / 2, ch / 2);
+      return;
+    }
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of all) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const pad = 26;
+    const spanX = Math.max(20, maxX - minX);
+    const spanY = Math.max(20, maxY - minY);
+    const scale = Math.min((cw - pad * 2) / spanX, (ch - pad * 2) / spanY);
+    const ox = cw / 2 - ((minX + maxX) / 2) * scale;
+    const oy = ch / 2 + ((minY + maxY) / 2) * scale;
+    const tx = x => ox + x * scale;
+    const ty = y => oy - y * scale;
+
+    // Draw reference mapped track outline
+    if (refTrack && refTrack.length > 1) {
+      ctx.beginPath();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = 10;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      refTrack.forEach((p, i) => i ? ctx.lineTo(tx(p.x), ty(p.y)) : ctx.moveTo(tx(p.x), ty(p.y)));
+      ctx.closePath();
+      ctx.stroke();
+
+      // Start/finish dot
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(tx(refTrack[0].x), ty(refTrack[0].y), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw smoothed speed-coded path
+    if (pts && pts.length > 1) {
+      const mSpd = pts.reduce((m, p) => Math.max(m, p.spdKmh != null ? p.spdKmh : (p.spd || 0)), 30);
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = pts[i - 1], p1 = pts[i];
+        const spd = p1.spdKmh != null ? p1.spdKmh : (p1.spd || 0);
+        ctx.strokeStyle = speedColor(spd, mSpd);
+        ctx.beginPath();
+        if (cfg.spline && i >= 2) {
+          const prev = pts[i - 2];
+          const mx = (p0.x + p1.x) / 2;
+          const my = (p0.y + p1.y) / 2;
+          ctx.moveTo(tx((prev.x + p0.x) / 2), ty((prev.y + p0.y) / 2));
+          ctx.quadraticCurveTo(tx(p0.x), ty(p0.y), tx(mx), ty(my));
+        } else {
+          ctx.moveTo(tx(p0.x), ty(p0.y));
+          ctx.lineTo(tx(p1.x), ty(p1.y));
+        }
+        ctx.stroke();
+      }
+
+      // Current position marker
+      const last = pts[pts.length - 1];
+      ctx.fillStyle = '#00e5ff';
+      ctx.beginPath();
+      ctx.arc(tx(last.x), ty(last.y), 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  function drawSpeedChart(canvasId, pts) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !pts || pts.length < 2) return;
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.floor(rect.width * dpr);
+    canvas.height = Math.floor(rect.height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cw = rect.width, ch = rect.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    const maxS = Math.max(20, ...pts.map(p => p.spd || 0));
+    ctx.strokeStyle = 'rgba(36,48,71,0.6)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, ch - 20); ctx.lineTo(cw, ch - 20);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#00e5ff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const x = (i / (pts.length - 1)) * (cw - 16) + 8;
+      const y = (ch - 22) - ((p.spd || 0) / maxS) * (ch - 34);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+
+    ctx.fillStyle = '#8ea0bd';
+    ctx.font = '10px sans-serif';
+    ctx.fillText(`Peak ${maxS.toFixed(1)} km/h`, 8, 12);
+    ctx.fillText('0 km/h', 8, ch - 6);
+  }
+
+  // ---------------- UI UPDATE LOOP (60fps canvas + light DOM) ----------------
+  function updateDiagUI(connected) {
+    document.getElementById('gpsState').textContent = simOn ? 'Simulated' : (connected ? 'Locked' : 'Idle');
+    document.getElementById('gpsDot').className = (simOn || connected) ? 'dot ok' : 'dot';
+    document.getElementById('gpsAcc').textContent = lastAcc != null ? lastAcc.toFixed(1) : '--';
+    document.getElementById('fixCount').textContent = fixCount;
+    document.getElementById('rejCount').textContent = rejCount;
+    document.getElementById('gForceVal').textContent = currentG.toFixed(2);
+  }
+
+  function frameLoop() {
+    if (mode !== 'idle') {
+      const elapsed = Date.now() - sessionStartT;
+      if (activeTab === 'freedrive') {
+        document.getElementById('freeSpeed').textContent = curSpeed.toFixed(1);
+        document.getElementById('freeTime').textContent = fmtTime(elapsed);
+        document.getElementById('freeDist').textContent = (totalDistM / 1000).toFixed(2) + ' km';
+        document.getElementById('freeMax').textContent = maxSpeed.toFixed(1);
+        const avg = filteredPts.length ? filteredPts.reduce((a, p) => a + p.spdKmh, 0) / filteredPts.length : 0;
+        document.getElementById('freeAvg').textContent = avg.toFixed(1);
+        document.getElementById('freePeakG').textContent = peakG.toFixed(2);
+        document.getElementById('freePtsBadge').textContent = `${filteredPts.length} pts`;
+        drawPathCanvas('canvasFree', filteredPts);
+      } else if (activeTab === 'map') {
+        document.getElementById('mapDist').textContent = Math.round(totalDistM) + ' m';
+        document.getElementById('mapSpeed').textContent = curSpeed.toFixed(1);
+        if (filteredPts.length > 1) {
+          const s = filteredPts[0], l = filteredPts[filteredPts.length - 1];
+          document.getElementById('mapStartDist').textContent = Math.round(Math.hypot(l.x - s.x, l.y - s.y)) + ' m';
+        }
+        drawPathCanvas('canvasMap', filteredPts);
+      } else if (activeTab === 'race') {
+        document.getElementById('raceSpeed').textContent = curSpeed.toFixed(1);
+        const curLapMs = Date.now() - lapStartT;
+        document.getElementById('raceCurLap').textContent = fmtTime(curLapMs);
+        document.getElementById('raceMaxSpeed').textContent = maxSpeed.toFixed(1);
+        document.getElementById('raceLapBadge').textContent = `LAP ${laps.length + 1}`;
+        document.getElementById('raceBestLap').textContent = bestLapMs != null ? fmtTime(bestLapMs) : '--:--.-';
+        document.getElementById('raceLastLap').textContent = laps.length ? fmtTime(laps[laps.length - 1].ms) : '--:--.-';
+        if (bestLapMs != null) {
+          const delta = (curLapMs - bestLapMs) / 1000;
+          const el = document.getElementById('raceDelta');
+          el.textContent = (delta >= 0 ? '+' : '') + delta.toFixed(2) + 's';
+          el.className = 'kpi-val ' + (delta > 0 ? 'delta-pos' : 'delta-neg');
+        }
+        drawPathCanvas('canvasRace', filteredPts, track ? track.points : null);
+      }
+    } else {
+      if (activeTab === 'freedrive') drawPathCanvas('canvasFree', filteredPts);
+      if (activeTab === 'map') drawPathCanvas('canvasMap', track ? track.points : filteredPts);
+      if (activeTab === 'race') drawPathCanvas('canvasRace', filteredPts, track ? track.points : null);
+    }
+    requestAnimationFrame(frameLoop);
+  }
+  requestAnimationFrame(frameLoop);
+
+  // ---------------- TABS & SETTINGS ----------------
+  function switchTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-' + tab).classList.add('active');
+    if (tab === 'history') renderHistory();
+  }
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.onclick = () => switchTab(btn.dataset.tab);
+  });
+
+  document.getElementById('simToggle').onclick = (e) => {
+    simOn = !simOn;
+    e.target.textContent = 'Sim: ' + (simOn ? 'ON' : 'OFF');
+    e.target.classList.toggle('active', simOn);
+    toast(simOn ? 'Simulation mode enabled' : 'Simulation mode disabled');
+    if (mode !== 'idle') { stopGPS(); startGPS(); }
+  };
+
+  document.getElementById('settingsBtn').onclick = () => {
+    document.getElementById('cfgMaxAcc').value = cfg.maxAcc;
+    document.getElementById('cfgMaxSpeed').value = cfg.maxSpeedKmh;
+    document.getElementById('cfgDeadband').value = cfg.deadbandM;
+    document.getElementById('cfgQ').value = cfg.qNoise;
+    document.getElementById('cfgSpline').checked = cfg.spline;
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-settings').classList.add('active');
+  };
+  document.getElementById('closeSettings').onclick = () => {
+    cfg.maxAcc = parseFloat(document.getElementById('cfgMaxAcc').value) || 18;
+    cfg.maxSpeedKmh = parseFloat(document.getElementById('cfgMaxSpeed').value) || 130;
+    cfg.deadbandM = parseFloat(document.getElementById('cfgDeadband').value) || 1.2;
+    cfg.qNoise = parseFloat(document.getElementById('cfgQ').value) || 1.6;
+    cfg.spline = document.getElementById('cfgSpline').checked;
+    kf.q = cfg.qNoise;
+    saveJSON(LS_CFG, cfg);
+    switchTab(activeTab);
+    toast('Filter settings saved');
+  };
+
+  // ---------------- HISTORY VIEW ----------------
+  let openSessionId = null;
+  function renderHistory() {
+    const list = document.getElementById('historyList');
+    if (!sessions.length) {
+      list.innerHTML = `<div class="note">No saved sessions yet. Complete a <b>Free Drive</b> or <b>Race</b> session to inspect telemetry here.</div>`;
+      return;
+    }
+    list.innerHTML = sessions.map(s => `
+      <div class="session-item">
+        <div class="session-hdr">
+          <div>
+            <div class="session-title">${s.type}</div>
+            <div class="session-meta">${s.date} • ${s.points.length} pts</div>
+          </div>
+          <button class="pill-btn" onclick="window._openSession('${s.id}')">Inspect</button>
+        </div>
+        <div style="font-size:12px;color:var(--muted);">
+          Dist: <b style="color:var(--text)">${(s.distanceM/1000).toFixed(2)} km</b> &nbsp;|&nbsp;
+          Max: <b style="color:var(--text)">${s.maxSpeed.toFixed(1)} km/h</b> &nbsp;|&nbsp;
+          Dur: <b style="color:var(--text)">${fmtTime(s.durationMs)}</b>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  window._openSession = (id) => {
+    const s = sessions.find(x => x.id === id);
+    if (!s) return;
+    openSessionId = id;
+    document.getElementById('historyDetail').style.display = 'block';
+    document.getElementById('detTitle').textContent = `${s.type} — ${s.date}`;
+    document.getElementById('detDur').textContent = fmtTime(s.durationMs);
+    document.getElementById('detDist').textContent = (s.distanceM / 1000).toFixed(2) + ' km';
+    document.getElementById('detMax').textContent = s.maxSpeed.toFixed(1) + ' km/h';
+    setTimeout(() => {
+      drawPathCanvas('canvasDetailMap', s.points);
+      drawSpeedChart('canvasDetailChart', s.points);
+    }, 30);
+
+    const corners = detectCorners(s.points);
+    const cw = document.getElementById('detCornersWrap');
+    if (corners.length) {
+      cw.innerHTML = `<div class="section-title">Detected Corners (${corners.length})</div>
+        <table><thead><tr><th>Turn</th><th>Apex km/h</th><th>G-Force</th></tr></thead>
+        <tbody>${corners.slice(0, 12).map(c => `<tr><td>T${c.turn}</td><td>${c.apexKmh.toFixed(1)}</td><td>${c.g.toFixed(2)}g</td></tr>`).join('')}</tbody></table>`;
+    } else {
+      cw.innerHTML = '';
+    }
+  };
+
+  document.getElementById('detClose').onclick = () => {
+    document.getElementById('historyDetail').style.display = 'none';
+  };
+  document.getElementById('detDelete').onclick = () => {
+    if (!openSessionId) return;
+    sessions = sessions.filter(s => s.id !== openSessionId);
+    saveJSON(LS_SESSIONS, sessions);
+    document.getElementById('historyDetail').style.display = 'none';
+    renderHistory();
+    toast('Session deleted');
+  };
+  document.getElementById('detExportCsv').onclick = () => {
+    const s = sessions.find(x => x.id === openSessionId);
+    if (!s) return;
+    const rows = ['time_ms,x_m,y_m,speed_kmh,g_force'].concat(
+      s.points.map(p => `${p.t},${p.x},${p.y},${p.spd},${p.g}`)
+    );
+    downloadFile(`${s.id}.csv`, rows.join('\n'), 'text/csv');
+  };
+  document.getElementById('btnExportAllJson').onclick = () => {
+    downloadFile('apextrack_sessions.json', JSON.stringify(sessions, null, 2), 'application/json');
+  };
+  document.getElementById('btnClearHistory').onclick = () => {
+    sessions = [];
+    saveJSON(LS_SESSIONS, sessions);
+    document.getElementById('historyDetail').style.display = 'none';
+    renderHistory();
+    toast('History cleared');
+  };
+  function downloadFile(name, content, type) {
+    const blob = new Blob([content], { type });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  // Initial badge update
+  if (track) {
+    document.getElementById('raceTrackBadge').textContent = `Track: ${Math.round(track.lengthM)} m`;
+  }
+})();
+</script>
+</body>
+</html>
